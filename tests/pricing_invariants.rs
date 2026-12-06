@@ -89,6 +89,28 @@ fn bullet_bond(id: &str) -> BondTermSheet {
 }
 
 #[test]
+fn act360_discount_exponents_accumulate_day_count_year_fractions() {
+    let market = sample_market();
+    let mut bond = bullet_bond("ACT360_EXPONENTS");
+    bond.day_count = DayCountConvention::Act360;
+    let valuation = PricingEngine::new()
+        .price(
+            &PricingRequest {
+                bond,
+                quote: PricingInput::YieldToMaturity(0.07),
+                settlement_date: Some(d(2026, 3, 17)),
+            },
+            &market,
+        )
+        .unwrap();
+
+    let first = 2.0 * 120.0 / 360.0;
+    assert!((valuation.cash_flows[0].period_exponent - first).abs() < 1e-14);
+    let second = first + 2.0 * 184.0 / 360.0;
+    assert!((valuation.cash_flows[1].period_exponent - second).abs() < 1e-14);
+}
+
+#[test]
 fn short_stub_discount_exponent_uses_notional_regular_period() {
     let market = sample_market();
     let mut bond = bullet_bond("SHORT_STUB_REGULAR_REFERENCE");

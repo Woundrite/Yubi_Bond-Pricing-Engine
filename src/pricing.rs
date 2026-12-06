@@ -559,43 +559,26 @@ fn build_future_flow_points(
     resolved: &ResolvedSchedule,
     market: &MarketSnapshot,
 ) -> Result<Vec<FutureFlowPoint>, EngineError> {
-    let f = effective_compounding_freq(bond.schedule.frequency);
     let curve_dc = match &bond.benchmark_curve_id {
         Some(cid) => market.curve(cid)?.day_count,
         None => bond.day_count,
     };
-
-    let w = if bond.schedule.frequency == Frequency::Zero {
-        let t = year_fraction(
-            bond.day_count,
-            resolved.settlement_date,
-            bond.maturity_date,
-            DayCountContext::default(),
-        )?;
-        t * f
-    } else if resolved.active_period_full_fraction > 0.0 {
-        resolved.active_period_remaining_fraction / resolved.active_period_full_fraction
-    } else {
-        1.0
-    };
-
-    let active_idx = resolved.active_period_index.unwrap_or(0);
-    let mut out = Vec::with_capacity(resolved.cash_flows.len());
+    let targets: Vec<(usize, NaiveDate)> = resolved
+        .cash_flows
+        .iter()
+        .filter(|flow| {
+            flow.payment_date > resolved.settlement_date && flow.total_pct != Decimal::ZERO
+        })
+        .map(|flow| (flow.period_index, flow.accrual_end))
+        .collect();
+    let exponents = discount_exponents(bond, resolved, &targets)?;
+    let mut exponents = exponents.into_iter();
+    let mut out = Vec::with_capacity(targets.len());
 
     for flow in &resolved.cash_flows {
-        if flow.payment_date <= resolved.settlement_date {
+        if flow.payment_date <= resolved.settlement_date || flow.total_pct == Decimal::ZERO {
             continue;
         }
-        if flow.total_pct == Decimal::ZERO {
-            continue;
-        }
-        let period_exponent = if bond.schedule.frequency == Frequency::Zero {
-            w
-        } else {
-            let offset = flow.period_index as f64 - active_idx as f64;
-            (w + offset).max(1e-6)
-        };
-
         let curve_time_years = year_fraction(
             curve_dc,
             resolved.settlement_date,
@@ -606,12 +589,129 @@ fn build_future_flow_points(
         out.push(FutureFlowPoint {
             flow: flow.clone(),
             total_f64: flow.total_pct.to_f64().unwrap_or(0.0),
-            period_exponent,
+            period_exponent: exponents.next().expect("one exponent per future flow"),
             curve_time_years,
         });
     }
 
     Ok(out)
+}
+
+/// Computes yield-compounding exponents from the bond day count, never from whole-period
+/// approximations. Targets identify a schedule period and an optional custom exercise date.
+fn discount_exponents(
+    bond: &BondTermSheet,
+    resolved: &ResolvedSchedule,
+    targets: &[(usize, NaiveDate)],
+) -> Result<Vec<f64>, EngineError> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let f = effective_compounding_freq(bond.schedule.frequency);
+    if bond.schedule.frequency == Frequency::Zero {
+        return targets
+            .iter()
+            .map(|&(_, date)| {
+                year_fraction_signed(
+                    bond.day_count,
+                    resolved.settlement_date,
+                    date,
+                    DayCountContext::default(),
+                )
+                .map(|value| f * value)
+            })
+            .collect();
+    }
+
+    let first_target_idx = targets.iter().map(|target| target.0).min().unwrap();
+    let active_idx = resolved.active_period_index.unwrap_or(first_target_idx);
+    let max_idx = targets.iter().map(|target| target.0).max().unwrap();
+    if active_idx >= resolved.periods.len() || max_idx >= resolved.periods.len() {
+        return Err(EngineError::InvalidTermSheet {
+            bond_id: bond.id.clone(),
+            reason: "discount-exponent target is outside the resolved schedule".to_string(),
+        });
+    }
+    if first_target_idx < active_idx {
+        return Err(EngineError::InvalidTermSheet {
+            bond_id: bond.id.clone(),
+            reason: "discount-exponent target precedes the active period".to_string(),
+        });
+    }
+
+    let context = |period: &crate::schedule::CouponPeriod| DayCountContext {
+        ref_start: Some(period.ref_start),
+        ref_end: Some(period.ref_end),
+        frequency: Some(bond.schedule.frequency),
+        eom: bond.schedule.end_of_month,
+        termination_date: Some(bond.maturity_date),
+    };
+    let first = &resolved.periods[active_idx];
+    let first_ctx = context(first);
+    let first_accrual_start = first.ref_start.max(bond.issue_date);
+    let first_full = year_fraction_signed(
+        bond.day_count,
+        first_accrual_start,
+        first.accrual_end,
+        first_ctx,
+    )?;
+    let first_elapsed = year_fraction_signed(
+        bond.day_count,
+        first_accrual_start,
+        resolved.settlement_date,
+        first_ctx,
+    )?;
+
+    // Cache each coupon-date exponent once; custom exercise dates use the same recursion.
+    let mut coupon_exponents = vec![0.0_f64; max_idx + 1];
+    coupon_exponents[active_idx] = f * (first_full - first_elapsed);
+    for idx in (active_idx + 1)..=max_idx {
+        let previous = &resolved.periods[idx - 1];
+        let current = &resolved.periods[idx];
+        coupon_exponents[idx] = coupon_exponents[idx - 1]
+            + f * year_fraction_signed(
+                bond.day_count,
+                previous.accrual_end,
+                current.accrual_end,
+                context(current),
+            )?;
+    }
+
+    targets
+        .iter()
+        .map(|&(idx, date)| {
+            let period = &resolved.periods[idx];
+            if date == period.accrual_end {
+                return Ok(coupon_exponents[idx]);
+            }
+            if idx == active_idx {
+                let full =
+                    year_fraction_signed(bond.day_count, first_accrual_start, date, first_ctx)?;
+                return Ok(f * (full - first_elapsed));
+            }
+            let previous = &resolved.periods[idx - 1];
+            Ok(coupon_exponents[idx - 1]
+                + f * year_fraction_signed(
+                    bond.day_count,
+                    previous.accrual_end,
+                    date,
+                    context(period),
+                )?)
+        })
+        .collect()
+}
+
+fn year_fraction_signed(
+    convention: crate::daycount::DayCountConvention,
+    start: NaiveDate,
+    end: NaiveDate,
+    ctx: DayCountContext,
+) -> Result<f64, EngineError> {
+    if end >= start {
+        year_fraction(convention, start, end, ctx)
+    } else {
+        year_fraction(convention, end, start, ctx).map(|value| -value)
+    }
 }
 
 fn truncate_flows_for_option(
@@ -660,7 +760,6 @@ fn truncate_flows_for_option(
                 (fp.flow.remaining_notional_pct * ev.strike_price_pct) / Decimal::from(100);
             let total_dec = (stub_coupon + redemption).round_dp(10);
 
-            let f_comp = effective_compounding_freq(bond.schedule.frequency);
             let curve_dc = match &bond.benchmark_curve_id {
                 Some(cid) => market.curve(cid)?.day_count,
                 None => bond.day_count,
@@ -671,47 +770,8 @@ fn truncate_flows_for_option(
                 ev.exercise_date,
                 DayCountContext::default(),
             )?;
-            let frac_exp = if bond.schedule.frequency == Frequency::Zero {
-                time_yrs * f_comp
-            } else {
-                let active_idx = resolved.active_period_index.unwrap_or(0);
-                let base_offset = fp.flow.period_index.saturating_sub(active_idx) as f64;
-                let w = if resolved.active_period_full_fraction > 0.0 {
-                    resolved.active_period_remaining_fraction / resolved.active_period_full_fraction
-                } else {
-                    1.0
-                };
-                let full_p = fp.flow.year_fraction.max(1e-9);
-                let ex_frac = year_fraction(
-                    bond.day_count,
-                    period.accrual_start,
-                    ev.exercise_date,
-                    DayCountContext {
-                        ref_start: Some(period.ref_start),
-                        ref_end: Some(period.ref_end),
-                        frequency: Some(bond.schedule.frequency),
-                        eom: bond.schedule.end_of_month,
-                        termination_date: Some(bond.maturity_date),
-                    },
-                )?;
-                if fp.flow.period_index == active_idx {
-                    let rem_ex = year_fraction(
-                        bond.day_count,
-                        resolved.settlement_date,
-                        ev.exercise_date,
-                        DayCountContext {
-                            ref_start: Some(period.ref_start),
-                            ref_end: Some(period.ref_end),
-                            frequency: Some(bond.schedule.frequency),
-                            eom: bond.schedule.end_of_month,
-                            termination_date: Some(bond.maturity_date),
-                        },
-                    )?;
-                    rem_ex / full_p
-                } else {
-                    (w + base_offset - 1.0) + ex_frac / full_p
-                }
-            };
+            let frac_exp =
+                discount_exponents(bond, resolved, &[(fp.flow.period_index, ev.exercise_date)])?[0];
 
             out.push(FutureFlowPoint {
                 flow: ResolvedCashFlow {
@@ -974,41 +1034,51 @@ mod tests {
         let market = MarketSnapshot::from_spec(&market_spec).unwrap();
         let requests: Vec<PricingRequest> =
             serde_json::from_str(include_str!("../data/sample_portfolio.json")).unwrap();
-        let request = &requests[0];
-        let quotes = vec![
-            request.quote.clone(),
-            PricingInput::YieldToMaturity(0.07),
-            PricingInput::CleanPricePct(Decimal::from(100)),
-        ];
-
         let engine = PricingEngine::new();
-        let prepared = engine
-            .prepare_bond(&request.bond, request.settlement_date, &market)
-            .unwrap();
-        let reused = engine
-            .price_prepared_batch(&prepared, &quotes, &market)
-            .unwrap();
-
-        for (quote, cached) in quotes.iter().zip(&reused) {
-            let independent = engine
-                .price_precise(
-                    &PricingRequest {
-                        bond: request.bond.clone(),
-                        quote: quote.clone(),
-                        settlement_date: request.settlement_date,
-                    },
-                    &market,
-                )
+        for request in &requests {
+            let quotes = vec![
+                request.quote.clone(),
+                PricingInput::YieldToMaturity(0.07),
+                PricingInput::CleanPricePct(Decimal::from(100)),
+            ];
+            let prepared = engine
+                .prepare_bond(&request.bond, request.settlement_date, &market)
                 .unwrap();
-            assert_eq!(cached.valuation, independent.valuation);
-            assert_eq!(
-                cached.clean_price_pct.to_bits(),
-                independent.clean_price_pct.to_bits()
-            );
-            assert_eq!(
-                cached.dirty_price_pct.to_bits(),
-                independent.dirty_price_pct.to_bits()
-            );
+            let reused = engine
+                .price_prepared_batch(&prepared, &quotes, &market)
+                .unwrap();
+
+            for (quote, cached) in quotes.iter().zip(&reused) {
+                let independent = engine
+                    .price_precise(
+                        &PricingRequest {
+                            bond: request.bond.clone(),
+                            quote: quote.clone(),
+                            settlement_date: request.settlement_date,
+                        },
+                        &market,
+                    )
+                    .unwrap();
+                assert_eq!(cached.valuation, independent.valuation, "{}", request.bond.id);
+                assert_eq!(
+                    cached.clean_price_pct.to_bits(),
+                    independent.clean_price_pct.to_bits(),
+                    "{}",
+                    request.bond.id
+                );
+                assert_eq!(
+                    cached.dirty_price_pct.to_bits(),
+                    independent.dirty_price_pct.to_bits(),
+                    "{}",
+                    request.bond.id
+                );
+                assert_eq!(
+                    cached.fair_value_clean_price_pct.map(f64::to_bits),
+                    independent.fair_value_clean_price_pct.map(f64::to_bits),
+                    "{}",
+                    request.bond.id
+                );
+            }
         }
     }
 }
