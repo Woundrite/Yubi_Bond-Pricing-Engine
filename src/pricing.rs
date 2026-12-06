@@ -1059,7 +1059,11 @@ mod tests {
                         &market,
                     )
                     .unwrap();
-                assert_eq!(cached.valuation, independent.valuation, "{}", request.bond.id);
+                assert_eq!(
+                    cached.valuation, independent.valuation,
+                    "{}",
+                    request.bond.id
+                );
                 assert_eq!(
                     cached.clean_price_pct.to_bits(),
                     independent.clean_price_pct.to_bits(),
