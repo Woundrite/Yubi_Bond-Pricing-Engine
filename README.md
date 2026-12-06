@@ -2,6 +2,8 @@
 
 A deterministic, high-throughput Rust fixed-income pricing and primary-market book-building optimization engine packaged as a reproducible multi-stage Docker runtime.
 
+**Submission branch:** [improve](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve) · **Engine commit:** `7eb144ec5cad5df947cc6023828f33d5e2206594`
+
 ## Architectural Execution Flow
 
 ```
@@ -86,11 +88,26 @@ An unsmoothed empirical order book is a step function: away from bid discontinui
 
 ## Full-Precision Internals and Prepared Reuse
 
-`PreparedBond` resolves the schedule, future flow points, accrued interest, and curve fair value once per bond/settlement, then shares that immutable state across related quotes. Demand shocks, book-building grids, and calibration observations reuse it without a global mutable cache or invalidation risk. Rayon workers share the same prepared value by reference.
+`PreparedBond` resolves the schedule, future flow points, accrued interest, and curve fair value once per bond/settlement, then shares that immutable state across related quotes. Demand shocks, book-building grids, and calibration observations reuse it without a global mutable cache or invalidation risk. Rayon workers share the same prepared value by reference. Curve-priced cohorts precompute discount factors for base and risk-shifted curves; repeated curve lookups use an 8,192-slot worker-local direct-mapped cache, avoiding locks and unbounded growth.
 
 Internal valuations and demand estimates retain unrounded `f64` prices and quantities for analytical derivatives, scenarios, finite differences, coverage, proceeds, and objectives. Existing public `Decimal` outputs keep their rounding at the serialization boundary. `demand_change_notional` remains the exact difference of the displayed rounded quantities.
 
-The benchmark command compares matched 150-point grids, including preparation cost. In the final Windows release verification (12 threads), independent schedule resolution took `p50=993.4µs`, versus `336.7µs` with prepared reuse—a **2.95× median speedup**.
+The benchmark command compares matched 150-point grids, including preparation cost. In the latest Windows x86_64 release run (12 Rayon threads), the independent grid measured `p50=1,410.2µs`, versus `365.3µs` with prepared reuse (**3.86×**). The million-quote compact workload measured `1.585M quotes/s` sequentially and `10.889M quotes/s` in parallel (**6.87×**); it uses one prepared 10Y fixed bond, varying YTM quotes, and omits risk and detailed cash-flow output.
+
+## High-Throughput Price-Only API
+
+Callers that need only prices can use `PricingEngine::price_only` and `price_only_batch` for independent requests, or the same-bond cohort APIs. These return clean, dirty, and accrued prices without calculating unused risk or allocating detailed discounted-cash-flow output. `price_only_quotes_for_bond` resolves a schedule once and prices a quote slice in parallel; sequential counterparts are available for single-thread execution. The complete `BondValuation` path remains available through `price`, `price_batch`, and `price_quotes_for_bond`.
+
+```rust
+let prices = engine.price_only_quotes_for_bond(
+    &bond,
+    settlement_date,
+    &quotes,
+    &market,
+)?;
+```
+
+The release benchmark report includes a one-million-quote compact workload with separate sequential and Rayon throughput. This measures repeated quotes for one bond; it is intentionally distinct from the heterogeneous full-valuation batch metric.
 
 Local example:
 
