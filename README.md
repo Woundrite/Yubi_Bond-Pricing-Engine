@@ -2,7 +2,7 @@
 
 A deterministic, high-throughput Rust fixed-income pricing and primary-market book-building optimization engine packaged as a reproducible multi-stage Docker runtime.
 
-**Submission branch:** [improve](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve) · **Target commit SHA:** recorded in [SUBMISSION.md](SUBMISSION.md)
+**Submission branch:** [master](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/master) · **Target commit SHA:** recorded in [SUBMISSION.md](SUBMISSION.md)
 
 ## Architectural Execution Flow
 
