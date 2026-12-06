@@ -1,0 +1,73 @@
+{
+  "bond": {
+    "id": "YUBI_CORP_2031_PRIMARY",
+    "currency": "INR",
+    "face_value": "100000",
+    "issue_date": "2026-03-16",
+    "dated_date": "2026-03-16",
+    "maturity_date": "2031-03-16",
+    "schedule": {
+      "frequency": "semi_annual",
+      "stub_rule": "short_front",
+      "accrual_convention": "unadjusted",
+      "payment_convention": "modified_following",
+      "calendar_id": "IN_FBIL",
+      "end_of_month": false
+    },
+    "day_count": "ACT/ACT_ICMA",
+    "settlement_days": 1,
+    "ex_dividend_days": 0,
+    "benchmark_curve_id": "INR_GSEC",
+    "coupon_spec": {
+      "coupon_type": "fixed",
+      "annual_rate": "0.0775"
+    },
+    "amortization": { "amortization_type": "bullet" }
+  },
+  "grid": {
+    "grid_type": "spread_over_fair_bps_range",
+    "min_bps": -5.0,
+    "max_bps": 70.0,
+    "step_bps": 0.5
+  },
+  "demand_source": {
+    "source_type": "calibrate_from_synthetic_book",
+    "target": "logistic_spread",
+    "synthetic": {
+      "seed": 20261204,
+      "num_investors": 180,
+      "use_concession_over_fair_value": true,
+      "threshold_jitter_bps": 2.5,
+      "segments": [
+        {
+          "name": "Pension_Insurer",
+          "max_capacity_notional": "900",
+          "midpoint_bps": 16.0,
+          "steepness_per_bp": 0.16
+        },
+        {
+          "name": "Bank_Treasury",
+          "max_capacity_notional": "550",
+          "midpoint_bps": 25.0,
+          "steepness_per_bp": 0.13
+        },
+        {
+          "name": "Wealth_MutualFund",
+          "max_capacity_notional": "350",
+          "midpoint_bps": 34.0,
+          "steepness_per_bp": 0.10
+        }
+      ]
+    }
+  },
+  "objective": {
+    "objective_type": "multi_objective_utility",
+    "target_issue_size": "1000",
+    "min_coverage_ratio": 1.25,
+    "target_coverage_ratio": 1.60,
+    "max_yield": 0.0850,
+    "weight_cost_bps": 1.0,
+    "weight_coverage_gap": 45.0,
+    "weight_elasticity_stability": 0.15
+  }
+}

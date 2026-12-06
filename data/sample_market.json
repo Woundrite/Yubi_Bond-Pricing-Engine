@@ -1,0 +1,87 @@
+{
+  "valuation_date": "2026-03-16",
+  "calendars": [
+    {
+      "id": "IN_FBIL",
+      "weekend_rule": "sat_sun",
+      "holidays": [
+        "2026-01-26",
+        "2026-03-03",
+        "2026-04-14",
+        "2026-05-01",
+        "2026-08-15",
+        "2026-10-02",
+        "2026-10-20",
+        "2026-11-09",
+        "2026-12-25"
+      ]
+    },
+    {
+      "id": "US_SIFMA",
+      "weekend_rule": "sat_sun",
+      "holidays": [
+        "2026-01-01",
+        "2026-01-19",
+        "2026-02-16",
+        "2026-05-25",
+        "2026-07-03",
+        "2026-09-07",
+        "2026-11-26",
+        "2026-12-25"
+      ]
+    }
+  ],
+  "curves": [
+    {
+      "curve_id": "INR_GSEC",
+      "day_count": "ACT/365F",
+      "interpolation": "log_linear_discount",
+      "source": {
+        "source_type": "bootstrap_from_quotes",
+        "instruments": [
+          { "instrument_type": "deposit", "tenor_years": 0.25, "simple_rate": 0.0640 },
+          { "instrument_type": "deposit", "tenor_years": 0.50, "simple_rate": 0.0655 },
+          { "instrument_type": "par_bond", "tenor_years": 1.0, "par_coupon_rate": 0.0670, "frequency": "semi_annual" },
+          { "instrument_type": "par_bond", "tenor_years": 2.0, "par_coupon_rate": 0.0685, "frequency": "semi_annual" },
+          { "instrument_type": "par_bond", "tenor_years": 3.0, "par_coupon_rate": 0.0700, "frequency": "semi_annual" },
+          { "instrument_type": "par_bond", "tenor_years": 5.0, "par_coupon_rate": 0.0715, "frequency": "semi_annual" },
+          { "instrument_type": "par_bond", "tenor_years": 7.0, "par_coupon_rate": 0.0725, "frequency": "semi_annual" },
+          { "instrument_type": "par_bond", "tenor_years": 10.0, "par_coupon_rate": 0.0735, "frequency": "semi_annual" }
+        ]
+      }
+    },
+    {
+      "curve_id": "INR_MIBOR_OIS",
+      "day_count": "ACT/365F",
+      "interpolation": "linear_zero_rate",
+      "source": {
+        "source_type": "zero_rates",
+        "compounding": "continuous",
+        "points": [
+          { "tenor_years": 0.25, "rate": 0.0625 },
+          { "tenor_years": 0.50, "rate": 0.0635 },
+          { "tenor_years": 1.00, "rate": 0.0650 },
+          { "tenor_years": 2.00, "rate": 0.0662 },
+          { "tenor_years": 3.00, "rate": 0.0675 },
+          { "tenor_years": 5.00, "rate": 0.0690 }
+        ]
+      }
+    },
+    {
+      "curve_id": "USD_SOFR",
+      "day_count": "ACT/360",
+      "interpolation": "log_linear_discount",
+      "source": {
+        "source_type": "zero_rates",
+        "compounding": "continuous",
+        "points": [
+          { "tenor_years": 0.5, "rate": 0.0435 },
+          { "tenor_years": 1.0, "rate": 0.0420 },
+          { "tenor_years": 2.0, "rate": 0.0405 },
+          { "tenor_years": 5.0, "rate": 0.0415 },
+          { "tenor_years": 10.0, "rate": 0.0435 }
+        ]
+      }
+    }
+  ]
+}

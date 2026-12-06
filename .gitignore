@@ -1,0 +1,7 @@
+/target/
+/output/
+**/*.rs.bk
+.DS_Store
+Thumbs.db
+.playwright-mcp/
+.swarm/

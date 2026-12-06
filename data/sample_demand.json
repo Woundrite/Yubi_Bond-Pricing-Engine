@@ -1,0 +1,43 @@
+{
+  "pricing": {
+    "bond": {
+      "id": "YUBI_CORP_2031_PRIMARY",
+      "currency": "INR",
+      "face_value": "100000",
+      "issue_date": "2026-03-16",
+      "dated_date": "2026-03-16",
+      "maturity_date": "2031-03-16",
+      "schedule": {
+        "frequency": "semi_annual",
+        "stub_rule": "short_front",
+        "accrual_convention": "unadjusted",
+        "payment_convention": "modified_following",
+        "calendar_id": "IN_FBIL",
+        "end_of_month": false
+      },
+      "day_count": "ACT/ACT_ICMA",
+      "settlement_days": 1,
+      "ex_dividend_days": 0,
+      "benchmark_curve_id": "INR_GSEC",
+      "coupon_spec": {
+        "coupon_type": "fixed",
+        "annual_rate": "0.0775"
+      },
+      "amortization": { "amortization_type": "bullet" }
+    },
+    "quote": {
+      "input_type": "curve_plus_benchmark_spread_bps",
+      "value": 20.0
+    },
+    "settlement_date": null
+  },
+  "model": {
+    "model_type": "isoelastic_price",
+    "reference_price_pct": 100.0,
+    "reference_demand_notional": "1200",
+    "price_elasticity": -1.8,
+    "max_demand_cap_notional": null
+  },
+  "finite_difference_step_bps": 0.25,
+  "scenario_yield_shocks_bps": [-10.0, -5.0, 5.0, 10.0]
+}

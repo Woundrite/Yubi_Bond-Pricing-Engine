@@ -1,0 +1,1014 @@
+use chrono::NaiveDate;
+use rayon::prelude::*;
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::bond::{BondTermSheet, OptionEvent, ResolvedCashFlow, ResolvedSchedule};
+use crate::curve::{MarketSnapshot, YieldCurve};
+use crate::daycount::{year_fraction, DayCountContext, Frequency};
+use crate::error::EngineError;
+
+/// Quote/pricing mode supplied to `PricingEngine`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "input_type", content = "value", rename_all = "snake_case")]
+pub enum PricingInput {
+    CleanPricePct(Decimal),
+    DirtyPricePct(Decimal),
+    YieldToMaturity(f64),
+    CurvePlusZSpreadBps(f64),
+    CurvePlusBenchmarkSpreadBps(f64),
+}
+
+/// Request DTO for pricing a bond (reusable by CLI, batch runner, and future HTTP/gRPC endpoints).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PricingRequest {
+    pub bond: BondTermSheet,
+    pub quote: PricingInput,
+    #[serde(default)]
+    pub settlement_date: Option<NaiveDate>,
+}
+
+/// Complete deterministic bond valuation and risk sensitivity output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BondValuation {
+    pub bond_id: String,
+    pub currency: String,
+    pub face_value: Decimal,
+    pub settlement_date: NaiveDate,
+    pub clean_price_pct: Decimal,
+    pub dirty_price_pct: Decimal,
+    pub accrued_interest_pct: Decimal,
+    pub clean_price_per_unit: Decimal,
+    pub dirty_price_per_unit: Decimal,
+    pub accrued_interest_per_unit: Decimal,
+    pub ytm: f64,
+    pub ytc: Option<f64>,
+    pub ytp: Option<f64>,
+    pub ytw: f64,
+    pub z_spread_bps: Option<f64>,
+    pub benchmark_spread_bps: Option<f64>,
+    pub fair_value_clean_price_pct: Option<Decimal>,
+    pub fair_value_ytm: Option<f64>,
+    pub macaulay_duration: f64,
+    pub modified_duration: f64,
+    pub effective_duration: Option<f64>,
+    pub convexity: f64,
+    pub effective_convexity: Option<f64>,
+    pub dv01_per_100: f64,
+    pub cash_flows: Vec<DiscountedCashFlow>,
+}
+
+/// Individual future cash flow enriched with discount factor and present value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiscountedCashFlow {
+    pub period_index: usize,
+    pub payment_date: NaiveDate,
+    pub coupon_pct: Decimal,
+    pub principal_pct: Decimal,
+    pub total_pct: Decimal,
+    pub period_exponent: f64,
+    pub time_years: f64,
+    pub discount_factor: f64,
+    pub present_value_pct: f64,
+}
+
+/// A bond resolved once and reused across related quotes without global mutable cache state.
+#[derive(Debug)]
+pub(crate) struct PreparedBond<'a> {
+    bond: &'a BondTermSheet,
+    settlement_date: NaiveDate,
+    schedule: ResolvedSchedule,
+    flows: Vec<FutureFlowPoint>,
+    accrued_pct: Decimal,
+    pub(crate) fair_value_clean_price_pct: Option<Decimal>,
+    precise_fair_value_clean_price_pct: Option<f64>,
+    pub(crate) fair_value_ytm: Option<f64>,
+}
+
+/// Rounded public output alongside the continuous values needed by internal analytics.
+#[derive(Debug, Clone)]
+pub(crate) struct PreciseValuation {
+    pub(crate) valuation: BondValuation,
+    pub(crate) clean_price_pct: f64,
+    pub(crate) dirty_price_pct: f64,
+    pub(crate) fair_value_clean_price_pct: Option<f64>,
+}
+
+/// Stateless, thread-safe, deterministic fixed-income pricing engine.
+#[derive(Debug, Clone, Default)]
+pub struct PricingEngine {
+    pub yield_tolerance: f64,
+    pub max_solver_iterations: usize,
+}
+
+impl PricingEngine {
+    pub fn new() -> Self {
+        Self {
+            yield_tolerance: 1e-12,
+            max_solver_iterations: 100,
+        }
+    }
+
+    /// Evaluates a single bond against `market`.
+    pub fn price(
+        &self,
+        request: &PricingRequest,
+        market: &MarketSnapshot,
+    ) -> Result<BondValuation, EngineError> {
+        Ok(self.price_precise(request, market)?.valuation)
+    }
+
+    pub(crate) fn price_precise(
+        &self,
+        request: &PricingRequest,
+        market: &MarketSnapshot,
+    ) -> Result<PreciseValuation, EngineError> {
+        let prepared = self.prepare_bond(&request.bond, request.settlement_date, market)?;
+        self.price_prepared(&prepared, &request.quote, market)
+    }
+
+    /// Resolves schedule-dependent state once for repeated quote evaluations.
+    pub(crate) fn prepare_bond<'a>(
+        &self,
+        bond: &'a BondTermSheet,
+        settlement_date: Option<NaiveDate>,
+        market: &MarketSnapshot,
+    ) -> Result<PreparedBond<'a>, EngineError> {
+        let settlement_date = match settlement_date {
+            Some(d) => d,
+            None => bond.default_settlement_date(market)?,
+        };
+        if settlement_date >= bond.maturity_date {
+            return Err(EngineError::InvalidTermSheet {
+                bond_id: bond.id.clone(),
+                reason: format!(
+                    "settlement_date ({settlement_date}) must precede maturity_date ({})",
+                    bond.maturity_date
+                ),
+            });
+        }
+
+        let resolved = bond.resolve_schedule(market, settlement_date)?;
+        let future_flows = build_future_flow_points(bond, &resolved, market)?;
+        if future_flows.is_empty() {
+            return Err(EngineError::InvalidTermSheet {
+                bond_id: bond.id.clone(),
+                reason: "no future cash flows remain after settlement_date".to_string(),
+            });
+        }
+
+        let accrued_dec = resolved.accrued_interest_pct;
+        let accrued_f64 = accrued_dec.to_f64().unwrap_or(0.0);
+        let scale = bond.price_rounding_scale;
+        let compound_freq = effective_compounding_freq(bond.schedule.frequency);
+
+        let curve_opt = match &bond.benchmark_curve_id {
+            Some(cid) => Some(market.curve(cid)?),
+            None => None,
+        };
+
+        // Compute fair-value curve valuation (z-spread = 0) once for all cached quotes.
+        let (fair_ytm_opt, fair_clean_opt, precise_fair_clean_opt) = if let Some(curve) = curve_opt
+        {
+            let fair_dirty = price_from_curve_with_z(&future_flows, curve, 0.0)?;
+            let fair_ytm = self.solve_yield(&future_flows, compound_freq, fair_dirty, &bond.id)?;
+            let fair_dirty_dec = decimal_from_f64_rounded(fair_dirty, scale, &bond.id)?;
+            let fair_clean_dec = (fair_dirty_dec - accrued_dec).round_dp(scale);
+            (
+                Some(fair_ytm),
+                Some(fair_clean_dec),
+                Some(fair_dirty - accrued_f64),
+            )
+        } else {
+            (None, None, None)
+        };
+
+        Ok(PreparedBond {
+            bond,
+            settlement_date,
+            schedule: resolved,
+            flows: future_flows,
+            accrued_pct: accrued_dec,
+            fair_value_clean_price_pct: fair_clean_opt,
+            precise_fair_value_clean_price_pct: precise_fair_clean_opt,
+            fair_value_ytm: fair_ytm_opt,
+        })
+    }
+
+    pub(crate) fn price_prepared(
+        &self,
+        prepared: &PreparedBond<'_>,
+        quote: &PricingInput,
+        market: &MarketSnapshot,
+    ) -> Result<PreciseValuation, EngineError> {
+        let bond = prepared.bond;
+        let settlement_date = prepared.settlement_date;
+        let resolved = &prepared.schedule;
+        let future_flows = &prepared.flows;
+        let accrued_dec = prepared.accrued_pct;
+        let accrued_f64 = accrued_dec.to_f64().unwrap_or(0.0);
+        let scale = bond.price_rounding_scale;
+        let compound_freq = effective_compounding_freq(bond.schedule.frequency);
+        let curve_opt = match &bond.benchmark_curve_id {
+            Some(cid) => Some(market.curve(cid)?),
+            None => None,
+        };
+        let fair_ytm_opt = prepared.fair_value_ytm;
+        let fair_clean_opt = prepared.fair_value_clean_price_pct;
+
+        // Resolve `(dirty_price_f64, clean_price_dec, dirty_price_dec, ytm, z_spread_bps)`.
+        let (dirty_f64, clean_dec, dirty_dec, ytm, z_spread_bps) = match quote {
+            PricingInput::CleanPricePct(clean_in) => {
+                let dirty_d = (*clean_in + accrued_dec).round_dp(scale);
+                let dirty_f = dirty_d.to_f64().unwrap_or(0.0);
+                let y = self.solve_yield(future_flows, compound_freq, dirty_f, &bond.id)?;
+                let z = match curve_opt {
+                    Some(c) => Some(self.solve_z_spread(future_flows, c, dirty_f, &bond.id)?),
+                    None => None,
+                };
+                (dirty_f, clean_in.round_dp(scale), dirty_d, y, z)
+            }
+            PricingInput::DirtyPricePct(dirty_in) => {
+                let clean_d = (*dirty_in - accrued_dec).round_dp(scale);
+                let dirty_f = dirty_in.to_f64().unwrap_or(0.0);
+                let y = self.solve_yield(future_flows, compound_freq, dirty_f, &bond.id)?;
+                let z = match curve_opt {
+                    Some(c) => Some(self.solve_z_spread(future_flows, c, dirty_f, &bond.id)?),
+                    None => None,
+                };
+                (dirty_f, clean_d, dirty_in.round_dp(scale), y, z)
+            }
+            PricingInput::YieldToMaturity(y) => {
+                let eval = yield_price_and_derivatives(future_flows, compound_freq, *y)?;
+                let dirty_f = eval.price;
+                let dirty_d = decimal_from_f64_rounded(dirty_f, scale, &bond.id)?;
+                let clean_d = (dirty_d - accrued_dec).round_dp(scale);
+                let z = match curve_opt {
+                    Some(c) => Some(self.solve_z_spread(future_flows, c, dirty_f, &bond.id)?),
+                    None => None,
+                };
+                (dirty_f, clean_d, dirty_d, *y, z)
+            }
+            PricingInput::CurvePlusZSpreadBps(z_bps) => {
+                let curve = curve_opt.ok_or_else(|| {
+                    EngineError::MissingCurve(
+                        "bond.benchmark_curve_id required for CurvePlusZSpreadBps".to_string(),
+                    )
+                })?;
+                let dirty_f = price_from_curve_with_z(future_flows, curve, *z_bps)?;
+                let dirty_d = decimal_from_f64_rounded(dirty_f, scale, &bond.id)?;
+                let clean_d = (dirty_d - accrued_dec).round_dp(scale);
+                let y = self.solve_yield(future_flows, compound_freq, dirty_f, &bond.id)?;
+                (dirty_f, clean_d, dirty_d, y, Some(*z_bps))
+            }
+            PricingInput::CurvePlusBenchmarkSpreadBps(spread_bps) => {
+                let fair_y = fair_ytm_opt.ok_or_else(|| {
+                    EngineError::MissingCurve(
+                        "bond.benchmark_curve_id required for CurvePlusBenchmarkSpreadBps"
+                            .to_string(),
+                    )
+                })?;
+                let curve = curve_opt.expect("fair_ytm_opt implies curve_opt");
+                let y = fair_y + (*spread_bps * 1e-4);
+                let eval = yield_price_and_derivatives(future_flows, compound_freq, y)?;
+                let dirty_f = eval.price;
+                let dirty_d = decimal_from_f64_rounded(dirty_f, scale, &bond.id)?;
+                let clean_d = (dirty_d - accrued_dec).round_dp(scale);
+                let z = self.solve_z_spread(future_flows, curve, dirty_f, &bond.id)?;
+                (dirty_f, clean_d, dirty_d, y, Some(z))
+            }
+        };
+
+        // Ensure strict dirty == clean + accrued consistency at output scale, adjusting dirty if quoted by yield.
+        let clean_out = clean_dec;
+        let accrued_out = accrued_dec.round_dp(scale);
+        let dirty_out = match quote {
+            PricingInput::DirtyPricePct(_) => dirty_dec,
+            _ => (clean_out + accrued_out).round_dp(scale),
+        };
+
+        // Compute Macaulay duration, Modified duration, Convexity, and DV01 at `ytm`.
+        let eval = yield_price_and_derivatives(future_flows, compound_freq, ytm)?;
+        let (pv_check, dp_dy, d2p_dy2, dcf_list) =
+            (eval.price, eval.dp_dy, eval.d2p_dy2, eval.cash_flows);
+        let _ = (pv_check, accrued_f64);
+        let macaulay_duration =
+            compute_macaulay_duration(future_flows, compound_freq, ytm, dirty_f64)?;
+        let modified_duration = if dirty_f64.abs() > 1e-12 {
+            -dp_dy / dirty_f64
+        } else {
+            0.0
+        };
+        let convexity = if dirty_f64.abs() > 1e-12 {
+            d2p_dy2 / dirty_f64
+        } else {
+            0.0
+        };
+        let dv01_per_100 = -dp_dy * 1e-4;
+
+        // Effective duration & effective convexity via +/- 10 bps parallel curve shift when curve attached.
+        let (effective_duration, effective_convexity) = if let (Some(curve), Some(z_bps)) =
+            (curve_opt, z_spread_bps)
+        {
+            let shift = 10.0;
+            let dy = shift * 1e-4;
+            let p_up = price_from_curve_with_z(future_flows, &curve.shifted_bps(shift), z_bps)?;
+            let p_dn = price_from_curve_with_z(future_flows, &curve.shifted_bps(-shift), z_bps)?;
+            let eff_dur = (p_dn - p_up) / (2.0 * dirty_f64 * dy);
+            let eff_conv = (p_dn + p_up - 2.0 * dirty_f64) / (dirty_f64 * dy * dy);
+            (Some(eff_dur), Some(eff_conv))
+        } else {
+            (None, None)
+        };
+
+        // Embedded option yields (YTC, YTP, YTW).
+        let ytc = self.solve_option_extreme_yield(
+            bond,
+            resolved,
+            market,
+            &bond.embedded_options.call_schedule,
+            dirty_f64,
+            compound_freq,
+            true,
+        )?;
+        let ytp = self.solve_option_extreme_yield(
+            bond,
+            resolved,
+            market,
+            &bond.embedded_options.put_schedule,
+            dirty_f64,
+            compound_freq,
+            false,
+        )?;
+        let mut ytw = ytm;
+        if let Some(c) = ytc {
+            ytw = ytw.min(c);
+        }
+        if let Some(p) = ytp {
+            // Put protection raises worst-case investor yield floor only if not simultaneously called lower.
+            if ytc.is_none() {
+                ytw = ytw.max(p);
+            }
+        }
+
+        let benchmark_spread_bps = fair_ytm_opt.map(|fy| (ytm - fy) * 10_000.0);
+
+        let ratio = bond.face_value / Decimal::from(100);
+        let clean_price_per_unit = (clean_out * ratio).round_dp(scale);
+        let dirty_price_per_unit = (dirty_out * ratio).round_dp(scale);
+        let accrued_interest_per_unit = (accrued_out * ratio).round_dp(scale);
+
+        let discounted_flows = future_flows
+            .iter()
+            .zip(dcf_list.iter())
+            .map(|(fp, &(df, pv))| DiscountedCashFlow {
+                period_index: fp.flow.period_index,
+                payment_date: fp.flow.payment_date,
+                coupon_pct: fp.flow.coupon_pct,
+                principal_pct: fp.flow.principal_pct,
+                total_pct: fp.flow.total_pct,
+                period_exponent: fp.period_exponent,
+                time_years: fp.curve_time_years,
+                discount_factor: df,
+                present_value_pct: pv,
+            })
+            .collect();
+
+        let valuation = BondValuation {
+            bond_id: bond.id.clone(),
+            currency: bond.currency.clone(),
+            face_value: bond.face_value,
+            settlement_date,
+            clean_price_pct: clean_out,
+            dirty_price_pct: dirty_out,
+            accrued_interest_pct: accrued_out,
+            clean_price_per_unit,
+            dirty_price_per_unit,
+            accrued_interest_per_unit,
+            ytm,
+            ytc,
+            ytp,
+            ytw,
+            z_spread_bps,
+            benchmark_spread_bps,
+            fair_value_clean_price_pct: fair_clean_opt,
+            fair_value_ytm: fair_ytm_opt,
+            macaulay_duration,
+            modified_duration,
+            effective_duration,
+            convexity,
+            effective_convexity,
+            dv01_per_100,
+            cash_flows: discounted_flows,
+        };
+        Ok(PreciseValuation {
+            clean_price_pct: dirty_f64 - accrued_f64,
+            dirty_price_pct: dirty_f64,
+            fair_value_clean_price_pct: prepared.precise_fair_value_clean_price_pct,
+            valuation,
+        })
+    }
+
+    pub(crate) fn price_prepared_batch(
+        &self,
+        prepared: &PreparedBond<'_>,
+        quotes: &[PricingInput],
+        market: &MarketSnapshot,
+    ) -> Result<Vec<PreciseValuation>, EngineError> {
+        quotes
+            .par_iter()
+            .map(|quote| self.price_prepared(prepared, quote, market))
+            .collect()
+    }
+
+    /// Deterministically prices a slice of requests in parallel, preserving exact input order.
+    pub fn price_batch(
+        &self,
+        requests: &[PricingRequest],
+        market: &MarketSnapshot,
+    ) -> Result<Vec<BondValuation>, EngineError> {
+        requests
+            .par_iter()
+            .map(|req| self.price(req, market))
+            .collect()
+    }
+
+    /// Sequential counterpart to `price_batch` for determinism verification and 1-thread baseline benchmarks.
+    pub fn price_batch_sequential(
+        &self,
+        requests: &[PricingRequest],
+        market: &MarketSnapshot,
+    ) -> Result<Vec<BondValuation>, EngineError> {
+        requests.iter().map(|req| self.price(req, market)).collect()
+    }
+
+    fn solve_yield(
+        &self,
+        flows: &[FutureFlowPoint],
+        freq: f64,
+        target_dirty: f64,
+        bond_id: &str,
+    ) -> Result<f64, EngineError> {
+        let mut lo = (-0.50 * freq).max(-0.90);
+        let mut hi = 2.0;
+        let eval = |y: f64| -> Result<(f64, f64), EngineError> {
+            let res = yield_price_and_derivatives(flows, freq, y)?;
+            Ok((res.price - target_dirty, res.dp_dy))
+        };
+        // Expand bracket deterministically only if needed for extreme prices.
+        while eval(lo)?.0 < 0.0 && lo > -freq + 1e-4 {
+            lo = 0.5 * (lo + (-freq + 1e-4));
+        }
+        while eval(hi)?.0 > 0.0 && hi < 20.0 {
+            hi *= 2.0;
+        }
+        safeguarded_newton_brent(
+            lo,
+            hi,
+            0.06,
+            self.yield_tolerance,
+            self.max_solver_iterations,
+            eval,
+            &format!("YTM({bond_id})"),
+        )
+    }
+
+    fn solve_z_spread(
+        &self,
+        flows: &[FutureFlowPoint],
+        curve: &YieldCurve,
+        target_dirty: f64,
+        bond_id: &str,
+    ) -> Result<f64, EngineError> {
+        let eval = |z_bps: f64| -> Result<(f64, f64), EngineError> {
+            let (p, dp_dz) = price_and_dz_from_curve(flows, curve, z_bps)?;
+            Ok((p - target_dirty, dp_dz))
+        };
+        safeguarded_newton_brent(
+            -5000.0,
+            25_000.0,
+            50.0,
+            1e-9,
+            self.max_solver_iterations,
+            eval,
+            &format!("ZSpread({bond_id})"),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn solve_option_extreme_yield(
+        &self,
+        bond: &BondTermSheet,
+        resolved: &ResolvedSchedule,
+        market: &MarketSnapshot,
+        events: &[OptionEvent],
+        dirty_f64: f64,
+        compound_freq: f64,
+        is_call: bool,
+    ) -> Result<Option<f64>, EngineError> {
+        let mut extreme: Option<f64> = None;
+        for ev in events {
+            if ev.exercise_date <= resolved.settlement_date {
+                continue;
+            }
+            let truncated = truncate_flows_for_option(bond, resolved, market, ev)?;
+            if truncated.is_empty() {
+                continue;
+            }
+            let y_ev = self.solve_yield(
+                &truncated,
+                compound_freq,
+                dirty_f64,
+                &format!("{}@{}", bond.id, ev.exercise_date),
+            )?;
+            extreme = Some(match extreme {
+                None => y_ev,
+                Some(prev) => {
+                    if is_call {
+                        prev.min(y_ev)
+                    } else {
+                        prev.max(y_ev)
+                    }
+                }
+            });
+        }
+        Ok(extreme)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FutureFlowPoint {
+    flow: ResolvedCashFlow,
+    total_f64: f64,
+    period_exponent: f64,
+    curve_time_years: f64,
+}
+
+fn effective_compounding_freq(freq: Frequency) -> f64 {
+    match freq {
+        Frequency::Zero | Frequency::Annual => 1.0,
+        Frequency::SemiAnnual => 2.0,
+        Frequency::Quarterly => 4.0,
+        Frequency::Monthly => 12.0,
+    }
+}
+
+fn build_future_flow_points(
+    bond: &BondTermSheet,
+    resolved: &ResolvedSchedule,
+    market: &MarketSnapshot,
+) -> Result<Vec<FutureFlowPoint>, EngineError> {
+    let f = effective_compounding_freq(bond.schedule.frequency);
+    let curve_dc = match &bond.benchmark_curve_id {
+        Some(cid) => market.curve(cid)?.day_count,
+        None => bond.day_count,
+    };
+
+    let w = if bond.schedule.frequency == Frequency::Zero {
+        let t = year_fraction(
+            bond.day_count,
+            resolved.settlement_date,
+            bond.maturity_date,
+            DayCountContext::default(),
+        )?;
+        t * f
+    } else if resolved.active_period_full_fraction > 0.0 {
+        resolved.active_period_remaining_fraction / resolved.active_period_full_fraction
+    } else {
+        1.0
+    };
+
+    let active_idx = resolved.active_period_index.unwrap_or(0);
+    let mut out = Vec::with_capacity(resolved.cash_flows.len());
+
+    for flow in &resolved.cash_flows {
+        if flow.payment_date <= resolved.settlement_date {
+            continue;
+        }
+        if flow.total_pct == Decimal::ZERO {
+            continue;
+        }
+        let period_exponent = if bond.schedule.frequency == Frequency::Zero {
+            w
+        } else {
+            let offset = flow.period_index as f64 - active_idx as f64;
+            (w + offset).max(1e-6)
+        };
+
+        let curve_time_years = year_fraction(
+            curve_dc,
+            resolved.settlement_date,
+            flow.payment_date,
+            DayCountContext::default(),
+        )?;
+
+        out.push(FutureFlowPoint {
+            flow: flow.clone(),
+            total_f64: flow.total_pct.to_f64().unwrap_or(0.0),
+            period_exponent,
+            curve_time_years,
+        });
+    }
+
+    Ok(out)
+}
+
+fn truncate_flows_for_option(
+    bond: &BondTermSheet,
+    resolved: &ResolvedSchedule,
+    market: &MarketSnapshot,
+    ev: &OptionEvent,
+) -> Result<Vec<FutureFlowPoint>, EngineError> {
+    let future = build_future_flow_points(bond, resolved, market)?;
+    let mut out = Vec::new();
+
+    for fp in future {
+        if fp.flow.payment_date <= ev.exercise_date {
+            if fp.flow.payment_date == ev.exercise_date {
+                let mut f_mod = fp.clone();
+                let redemption =
+                    (fp.flow.remaining_notional_pct * ev.strike_price_pct) / Decimal::from(100);
+                let new_total = fp.flow.coupon_pct + redemption;
+                f_mod.flow.principal_pct = redemption;
+                f_mod.flow.total_pct = new_total;
+                f_mod.total_f64 = new_total.to_f64().unwrap_or(0.0);
+                out.push(f_mod);
+                return Ok(out);
+            }
+            out.push(fp);
+        } else {
+            // Exercise occurs mid-period: pay stub accrued up to exercise_date plus strike redemption.
+            let period = &resolved.periods[fp.flow.period_index];
+            let stub_dcf = if ev.exercise_date > period.accrual_start
+                && bond.schedule.frequency != Frequency::Zero
+            {
+                period.subperiod_fraction_decimal(
+                    bond.day_count,
+                    bond.schedule.frequency,
+                    bond.schedule.end_of_month,
+                    bond.maturity_date,
+                    period.accrual_start,
+                    ev.exercise_date,
+                )?
+            } else {
+                Decimal::ZERO
+            };
+            let stub_coupon =
+                fp.flow.remaining_notional_pct * fp.flow.annual_coupon_rate * stub_dcf;
+            let redemption =
+                (fp.flow.remaining_notional_pct * ev.strike_price_pct) / Decimal::from(100);
+            let total_dec = (stub_coupon + redemption).round_dp(10);
+
+            let f_comp = effective_compounding_freq(bond.schedule.frequency);
+            let curve_dc = match &bond.benchmark_curve_id {
+                Some(cid) => market.curve(cid)?.day_count,
+                None => bond.day_count,
+            };
+            let time_yrs = year_fraction(
+                curve_dc,
+                resolved.settlement_date,
+                ev.exercise_date,
+                DayCountContext::default(),
+            )?;
+            let frac_exp = if bond.schedule.frequency == Frequency::Zero {
+                time_yrs * f_comp
+            } else {
+                let active_idx = resolved.active_period_index.unwrap_or(0);
+                let base_offset = fp.flow.period_index.saturating_sub(active_idx) as f64;
+                let w = if resolved.active_period_full_fraction > 0.0 {
+                    resolved.active_period_remaining_fraction / resolved.active_period_full_fraction
+                } else {
+                    1.0
+                };
+                let full_p = fp.flow.year_fraction.max(1e-9);
+                let ex_frac = year_fraction(
+                    bond.day_count,
+                    period.accrual_start,
+                    ev.exercise_date,
+                    DayCountContext {
+                        ref_start: Some(period.ref_start),
+                        ref_end: Some(period.ref_end),
+                        frequency: Some(bond.schedule.frequency),
+                        eom: bond.schedule.end_of_month,
+                        termination_date: Some(bond.maturity_date),
+                    },
+                )?;
+                if fp.flow.period_index == active_idx {
+                    let rem_ex = year_fraction(
+                        bond.day_count,
+                        resolved.settlement_date,
+                        ev.exercise_date,
+                        DayCountContext {
+                            ref_start: Some(period.ref_start),
+                            ref_end: Some(period.ref_end),
+                            frequency: Some(bond.schedule.frequency),
+                            eom: bond.schedule.end_of_month,
+                            termination_date: Some(bond.maturity_date),
+                        },
+                    )?;
+                    rem_ex / full_p
+                } else {
+                    (w + base_offset - 1.0) + ex_frac / full_p
+                }
+            };
+
+            out.push(FutureFlowPoint {
+                flow: ResolvedCashFlow {
+                    period_index: fp.flow.period_index,
+                    accrual_start: fp.flow.accrual_start,
+                    accrual_end: ev.exercise_date,
+                    payment_date: ev.exercise_date,
+                    ex_dividend_date: None,
+                    year_fraction: fp.flow.year_fraction,
+                    annual_coupon_rate: fp.flow.annual_coupon_rate,
+                    remaining_notional_pct: fp.flow.remaining_notional_pct,
+                    coupon_pct: stub_coupon.round_dp(10),
+                    principal_pct: redemption.round_dp(10),
+                    total_pct: total_dec,
+                    is_stub: true,
+                },
+                total_f64: total_dec.to_f64().unwrap_or(0.0),
+                period_exponent: frac_exp,
+                curve_time_years: time_yrs,
+            });
+            return Ok(out);
+        }
+    }
+    Ok(out)
+}
+
+struct YieldEval {
+    price: f64,
+    dp_dy: f64,
+    d2p_dy2: f64,
+    cash_flows: Vec<(f64, f64)>,
+}
+
+/// Evaluates `P(y)`, `dP/dy`, `d2P/dy2`, and `(df, pv)` pairs via ordered Kahan summation.
+fn yield_price_and_derivatives(
+    flows: &[FutureFlowPoint],
+    freq: f64,
+    yield_val: f64,
+) -> Result<YieldEval, EngineError> {
+    let base = 1.0 + yield_val / freq;
+    if !base.is_finite() || base <= 0.0 {
+        return Err(EngineError::SolverConvergenceFailed {
+            context: "yield_price".to_string(),
+            reason: format!("compounding base 1 + y/f must be > 0, got {base}"),
+        });
+    }
+
+    let mut p_sum = 0.0_f64;
+    let mut p_c = 0.0_f64;
+    let mut dp_sum = 0.0_f64;
+    let mut dp_c = 0.0_f64;
+    let mut d2p_sum = 0.0_f64;
+    let mut d2p_c = 0.0_f64;
+    let mut dcf_out = Vec::with_capacity(flows.len());
+
+    let inv_base = 1.0 / base;
+    let inv_base2 = inv_base * inv_base;
+
+    for fp in flows {
+        let p_exp = fp.period_exponent;
+        let df = libm::pow(base, -p_exp);
+        let pv = fp.total_f64 * df;
+
+        kahan_add(&mut p_sum, &mut p_c, pv);
+
+        let dp_term = -pv * (p_exp / freq) * inv_base;
+        kahan_add(&mut dp_sum, &mut dp_c, dp_term);
+
+        let d2p_term = pv * (p_exp * (p_exp + 1.0) / (freq * freq)) * inv_base2;
+        kahan_add(&mut d2p_sum, &mut d2p_c, d2p_term);
+
+        dcf_out.push((df, pv));
+    }
+
+    Ok(YieldEval {
+        price: p_sum,
+        dp_dy: dp_sum,
+        d2p_dy2: d2p_sum,
+        cash_flows: dcf_out,
+    })
+}
+
+fn compute_macaulay_duration(
+    flows: &[FutureFlowPoint],
+    freq: f64,
+    yield_val: f64,
+    dirty_price: f64,
+) -> Result<f64, EngineError> {
+    if dirty_price.abs() <= 1e-12 {
+        return Ok(0.0);
+    }
+    let base = 1.0 + yield_val / freq;
+    let mut num = 0.0_f64;
+    let mut c = 0.0_f64;
+    for fp in flows {
+        let df = libm::pow(base, -fp.period_exponent);
+        let pv = fp.total_f64 * df;
+        let t_years = fp.period_exponent / freq;
+        kahan_add(&mut num, &mut c, t_years * pv);
+    }
+    Ok(num / dirty_price)
+}
+
+fn price_from_curve_with_z(
+    flows: &[FutureFlowPoint],
+    curve: &YieldCurve,
+    z_spread_bps: f64,
+) -> Result<f64, EngineError> {
+    let z = z_spread_bps * 1e-4;
+    let mut sum = 0.0_f64;
+    let mut c = 0.0_f64;
+    for fp in flows {
+        let t = fp.curve_time_years;
+        let df = curve.discount_factor(t)? * libm::exp(-z * t);
+        kahan_add(&mut sum, &mut c, fp.total_f64 * df);
+    }
+    Ok(sum)
+}
+
+fn price_and_dz_from_curve(
+    flows: &[FutureFlowPoint],
+    curve: &YieldCurve,
+    z_spread_bps: f64,
+) -> Result<(f64, f64), EngineError> {
+    let z = z_spread_bps * 1e-4;
+    let mut p_sum = 0.0_f64;
+    let mut p_c = 0.0_f64;
+    let mut dp_sum = 0.0_f64;
+    let mut dp_c = 0.0_f64;
+    for fp in flows {
+        let t = fp.curve_time_years;
+        let df = curve.discount_factor(t)? * libm::exp(-z * t);
+        let pv = fp.total_f64 * df;
+        kahan_add(&mut p_sum, &mut p_c, pv);
+        kahan_add(&mut dp_sum, &mut dp_c, -t * 1e-4 * pv);
+    }
+    Ok((p_sum, dp_sum))
+}
+
+#[inline]
+pub(crate) fn kahan_add(sum: &mut f64, comp: &mut f64, val: f64) {
+    let y = val - *comp;
+    let t = *sum + y;
+    *comp = (t - *sum) - y;
+    *sum = t;
+}
+
+/// Safeguarded Newton-Raphson solver with automatic Brent bracketing fallback.
+fn safeguarded_newton_brent<F>(
+    lo: f64,
+    hi: f64,
+    initial_guess: f64,
+    tol: f64,
+    max_iter: usize,
+    mut eval: F,
+    context: &str,
+) -> Result<f64, EngineError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), EngineError>,
+{
+    let mut a = lo;
+    let mut b = hi;
+    let (mut fa, _) = eval(a)?;
+    let (mut fb, _) = eval(b)?;
+
+    if fa.abs() <= tol {
+        return Ok(a);
+    }
+    if fb.abs() <= tol {
+        return Ok(b);
+    }
+    if fa * fb > 0.0 {
+        return Err(EngineError::SolverConvergenceFailed {
+            context: context.to_string(),
+            reason: format!("root not bracketed in [{lo}, {hi}] (f(lo)={fa}, f(hi)={fb})"),
+        });
+    }
+
+    if fa < 0.0 {
+        // Ensure f(a) > 0 and f(b) < 0 when monotonic decreasing, or simply maintain fa * fb <= 0.
+        std::mem::swap(&mut a, &mut b);
+        std::mem::swap(&mut fa, &mut fb);
+    }
+
+    let mut x = if initial_guess > a.min(b) && initial_guess < a.max(b) {
+        initial_guess
+    } else {
+        0.5 * (a + b)
+    };
+    let (mut fx, mut dfx) = eval(x)?;
+    let mut prev_step = (b - a).abs();
+
+    for _ in 0..max_iter {
+        if fx.abs() <= tol || (b - a).abs() <= tol {
+            return Ok(x);
+        }
+
+        // Update bracket unconditionally from latest evaluation.
+        if fa * fx < 0.0 {
+            b = x;
+            fb = fx;
+        } else {
+            a = x;
+            fa = fx;
+        }
+        let _ = fb;
+
+        let newton_candidate = if dfx.abs() > 1e-15 {
+            x - fx / dfx
+        } else {
+            f64::NAN
+        };
+        let min_ab = a.min(b);
+        let max_ab = a.max(b);
+        let step_ok = newton_candidate.is_finite()
+            && newton_candidate > min_ab
+            && newton_candidate < max_ab
+            && (newton_candidate - x).abs() <= 0.75 * prev_step;
+
+        let next_x = if step_ok {
+            newton_candidate
+        } else {
+            0.5 * (a + b)
+        };
+        prev_step = (next_x - x).abs().max((b - a).abs() * 0.5);
+        x = next_x;
+        (fx, dfx) = eval(x)?;
+    }
+
+    Err(EngineError::SolverConvergenceFailed {
+        context: context.to_string(),
+        reason: format!("did not converge within {max_iter} iterations (residual={fx})"),
+    })
+}
+
+fn decimal_from_f64_rounded(val: f64, scale: u32, bond_id: &str) -> Result<Decimal, EngineError> {
+    if !val.is_finite() {
+        return Err(EngineError::SolverConvergenceFailed {
+            context: format!("DecimalConversion({bond_id})"),
+            reason: format!("non-finite numeric price: {val}"),
+        });
+    }
+    Decimal::from_f64_retain(val)
+        .map(|d| d.round_dp(scale))
+        .ok_or_else(|| EngineError::SolverConvergenceFailed {
+            context: format!("DecimalConversion({bond_id})"),
+            reason: format!("value {val} outside Decimal bounds"),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curve::MarketSnapshotSpec;
+
+    #[test]
+    fn prepared_quotes_match_independently_resolved_pricing() {
+        let market_spec: MarketSnapshotSpec =
+            serde_json::from_str(include_str!("../data/sample_market.json")).unwrap();
+        let market = MarketSnapshot::from_spec(&market_spec).unwrap();
+        let requests: Vec<PricingRequest> =
+            serde_json::from_str(include_str!("../data/sample_portfolio.json")).unwrap();
+        let request = &requests[0];
+        let quotes = vec![
+            request.quote.clone(),
+            PricingInput::YieldToMaturity(0.07),
+            PricingInput::CleanPricePct(Decimal::from(100)),
+        ];
+
+        let engine = PricingEngine::new();
+        let prepared = engine
+            .prepare_bond(&request.bond, request.settlement_date, &market)
+            .unwrap();
+        let reused = engine
+            .price_prepared_batch(&prepared, &quotes, &market)
+            .unwrap();
+
+        for (quote, cached) in quotes.iter().zip(&reused) {
+            let independent = engine
+                .price_precise(
+                    &PricingRequest {
+                        bond: request.bond.clone(),
+                        quote: quote.clone(),
+                        settlement_date: request.settlement_date,
+                    },
+                    &market,
+                )
+                .unwrap();
+            assert_eq!(cached.valuation, independent.valuation);
+            assert_eq!(
+                cached.clean_price_pct.to_bits(),
+                independent.clean_price_pct.to_bits()
+            );
+            assert_eq!(
+                cached.dirty_price_pct.to_bits(),
+                independent.dirty_price_pct.to_bits()
+            );
+        }
+    }
+}

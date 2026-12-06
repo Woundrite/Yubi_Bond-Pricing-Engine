@@ -1,0 +1,188 @@
+[
+  {
+    "bond": {
+      "id": "GSEC_10Y_FIXED",
+      "currency": "INR",
+      "face_value": "100",
+      "issue_date": "2026-01-15",
+      "dated_date": "2026-01-15",
+      "maturity_date": "2036-01-15",
+      "schedule": {
+        "frequency": "semi_annual",
+        "stub_rule": "short_front",
+        "accrual_convention": "unadjusted",
+        "payment_convention": "modified_following",
+        "calendar_id": "IN_FBIL",
+        "end_of_month": false
+      },
+      "day_count": "ACT/ACT_ICMA",
+      "settlement_days": 1,
+      "ex_dividend_days": 0,
+      "benchmark_curve_id": "INR_GSEC",
+      "coupon_spec": {
+        "coupon_type": "fixed",
+        "annual_rate": "0.0735"
+      },
+      "amortization": { "amortization_type": "bullet" }
+    },
+    "quote": { "input_type": "clean_price_pct", "value": "100.125" }
+  },
+  {
+    "bond": {
+      "id": "CORP_5Y_SHORT_STUB",
+      "currency": "INR",
+      "face_value": "100000",
+      "issue_date": "2026-02-10",
+      "dated_date": "2026-02-10",
+      "maturity_date": "2031-03-31",
+      "schedule": {
+        "frequency": "quarterly",
+        "stub_rule": "short_front",
+        "accrual_convention": "unadjusted",
+        "payment_convention": "modified_following",
+        "calendar_id": "IN_FBIL",
+        "end_of_month": true,
+        "first_coupon_date": "2026-03-31"
+      },
+      "day_count": "ACT/365F",
+      "settlement_days": 1,
+      "benchmark_curve_id": "INR_GSEC",
+      "coupon_spec": {
+        "coupon_type": "fixed",
+        "annual_rate": "0.0785"
+      },
+      "amortization": { "amortization_type": "bullet" }
+    },
+    "quote": { "input_type": "curve_plus_z_spread_bps", "value": 65.0 }
+  },
+  {
+    "bond": {
+      "id": "INFRA_7Y_AMORT_STEP",
+      "currency": "INR",
+      "face_value": "100000",
+      "issue_date": "2025-10-01",
+      "dated_date": "2025-10-01",
+      "maturity_date": "2032-04-01",
+      "schedule": {
+        "frequency": "semi_annual",
+        "stub_rule": "short_front",
+        "accrual_convention": "unadjusted",
+        "payment_convention": "modified_following",
+        "calendar_id": "IN_FBIL",
+        "end_of_month": false
+      },
+      "day_count": "ACT/ACT_ICMA",
+      "settlement_days": 1,
+      "ex_dividend_days": 5,
+      "benchmark_curve_id": "INR_GSEC",
+      "coupon_spec": {
+        "coupon_type": "step_up",
+        "initial_rate": "0.0740",
+        "steps": [
+          { "effective_date": "2029-04-01", "annual_rate": "0.0795" }
+        ]
+      },
+      "amortization": {
+        "amortization_type": "scheduled",
+        "principal_payments": [
+          { "payment_date": "2030-04-01", "amount": "25000" },
+          { "payment_date": "2031-04-01", "amount": "25000" },
+          { "payment_date": "2032-04-01", "amount": "50000" }
+        ]
+      },
+      "embedded_options": {
+        "call_schedule": [
+          { "exercise_date": "2029-04-01", "strike_price_pct": "100.50" },
+          { "exercise_date": "2031-04-01", "strike_price_pct": "100.00" }
+        ]
+      }
+    },
+    "quote": { "input_type": "clean_price_pct", "value": "100.85" }
+  },
+  {
+    "bond": {
+      "id": "NBFC_3Y_FRN",
+      "currency": "INR",
+      "face_value": "100000",
+      "issue_date": "2026-01-01",
+      "dated_date": "2026-01-01",
+      "maturity_date": "2029-01-01",
+      "schedule": {
+        "frequency": "quarterly",
+        "stub_rule": "short_front",
+        "accrual_convention": "modified_following",
+        "payment_convention": "modified_following",
+        "calendar_id": "IN_FBIL"
+      },
+      "day_count": "ACT/360",
+      "settlement_days": 1,
+      "benchmark_curve_id": "INR_MIBOR_OIS",
+      "coupon_spec": {
+        "coupon_type": "floating",
+        "benchmark_curve_id": "INR_MIBOR_OIS",
+        "spread_bps": "110",
+        "floor_rate": "0.0650",
+        "cap_rate": "0.0925",
+        "fixing_lag_days": 2,
+        "historical_fixings": [
+          { "fixing_date": "2025-12-30", "rate": "0.0640" }
+        ]
+      },
+      "amortization": { "amortization_type": "bullet" }
+    },
+    "quote": { "input_type": "yield_to_maturity", "value": 0.0785 }
+  },
+  {
+    "bond": {
+      "id": "ZERO_CPN_3Y",
+      "currency": "INR",
+      "face_value": "100000",
+      "issue_date": "2026-03-16",
+      "dated_date": "2026-03-16",
+      "maturity_date": "2029-03-16",
+      "schedule": {
+        "frequency": "zero",
+        "calendar_id": "IN_FBIL"
+      },
+      "day_count": "ACT/ACT_ISDA",
+      "settlement_days": 1,
+      "benchmark_curve_id": "INR_GSEC",
+      "coupon_spec": { "coupon_type": "zero_coupon" },
+      "amortization": { "amortization_type": "bullet" }
+    },
+    "quote": { "input_type": "yield_to_maturity", "value": 0.0725 }
+  },
+  {
+    "bond": {
+      "id": "USD_GLOBAL_30360_PUT",
+      "currency": "USD",
+      "face_value": "1000",
+      "issue_date": "2025-09-30",
+      "dated_date": "2025-09-30",
+      "maturity_date": "2031-09-30",
+      "schedule": {
+        "frequency": "semi_annual",
+        "stub_rule": "short_front",
+        "accrual_convention": "unadjusted",
+        "payment_convention": "modified_following",
+        "calendar_id": "US_SIFMA",
+        "end_of_month": true
+      },
+      "day_count": "30/360_US",
+      "settlement_days": 2,
+      "ex_dividend_days": 5,
+      "benchmark_curve_id": "USD_SOFR",
+      "coupon_spec": {
+        "coupon_type": "fixed",
+        "annual_rate": "0.0525"
+      },
+      "amortization": { "amortization_type": "bullet" },
+      "embedded_options": {
+        "put_schedule": [
+          { "exercise_date": "2029-09-30", "strike_price_pct": "100.00" }
+        ]
+      }
+    },
+    "quote": { "input_type": "clean_price_pct", "value": "99.40" }
+  }
+]
