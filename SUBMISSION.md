@@ -2,7 +2,7 @@
 **Candidate Name:** Nikhil Bendale
 **Institution & Roll Identifier:** VIT Bhopal University | 23BCE10985
 **GitHub Repository Link:** [github.com/Woundrite/PricingEngine](https://github.com/Woundrite/PricingEngine/)
-**Target Commit Hash:** d89793943b99d2adc29e34a02835a1b96cde4111
+**Target Commit Hash:** be912cad697ac912686227bf64542f726fead242
 
 ## 1. Problem Definition
 
