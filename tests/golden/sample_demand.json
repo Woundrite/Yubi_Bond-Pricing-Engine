@@ -1,0 +1,171 @@
+{
+  "bond_id": "YUBI_CORP_2031_PRIMARY",
+  "settlement_date": "2026-03-17",
+  "demand_model_name": "isoelastic_price",
+  "explicit_assumptions": {
+    "law_of_demand": "Q(P) = Q0 * (P / P0)^epsilon_p",
+    "max_demand_cap_notional": null,
+    "model": "isoelastic_price",
+    "price_elasticity": -1.8,
+    "reference_demand_notional": "1200",
+    "reference_price_pct": 100.0
+  },
+  "base": {
+    "clean_price_pct": "101.615397",
+    "dirty_price_pct": "101.636457",
+    "accrued_interest_pct": "0.021060",
+    "ytm": 0.07357746106187729,
+    "fair_value_ytm": 0.07157746106187729,
+    "expected_demand_notional": "1165.8807",
+    "segment_breakdown": [
+      {
+        "segment": "AggregateBook",
+        "demand_notional": "1165.8807"
+      }
+    ],
+    "price_elasticity": -1.8,
+    "yield_semi_elasticity_per_bp": 0.0007368562458396125,
+    "marginal_dq_dp": -20.652236698906563
+  },
+  "scenarios": [
+    {
+      "yield_shock_bps": -10.0,
+      "point": {
+        "clean_price_pct": "102.032417",
+        "dirty_price_pct": "102.053477",
+        "accrued_interest_pct": "0.021060",
+        "ytm": 0.07257746106187729,
+        "fair_value_ytm": 0.07157746106187729,
+        "expected_demand_notional": "1157.3175",
+        "segment_breakdown": [
+          {
+            "segment": "AggregateBook",
+            "demand_notional": "1157.3175"
+          }
+        ],
+        "price_elasticity": -1.8,
+        "yield_semi_elasticity_per_bp": 0.0007375265901915292,
+        "marginal_dq_dp": -20.416761514729735
+      },
+      "demand_change_notional": "-8.5632",
+      "demand_change_pct": -0.007344808163956241,
+      "clean_price_change_pct": 0.004103905871961752,
+      "arc_price_elasticity": -1.799994364242315
+    },
+    {
+      "yield_shock_bps": -5.0,
+      "point": {
+        "clean_price_pct": "101.823646",
+        "dirty_price_pct": "101.844706",
+        "accrued_interest_pct": "0.021060",
+        "ytm": 0.07307746106187729,
+        "fair_value_ytm": 0.07157746106187729,
+        "expected_demand_notional": "1161.5922",
+        "segment_breakdown": [
+          {
+            "segment": "AggregateBook",
+            "demand_notional": "1161.5922"
+          }
+        ],
+        "price_elasticity": -1.8,
+        "yield_semi_elasticity_per_bp": 0.0007371914021125978,
+        "marginal_dq_dp": -20.5341883362985
+      },
+      "demand_change_notional": "-4.2885",
+      "demand_change_pct": -0.003678337388251387,
+      "clean_price_change_pct": 0.0020493855183488386,
+      "arc_price_elasticity": -1.7999985916951622
+    },
+    {
+      "yield_shock_bps": 5.0,
+      "point": {
+        "clean_price_pct": "101.407668",
+        "dirty_price_pct": "101.428728",
+        "accrued_interest_pct": "0.021060",
+        "ytm": 0.07407746106187729,
+        "fair_value_ytm": 0.07157746106187729,
+        "expected_demand_notional": "1170.1831",
+        "segment_breakdown": [
+          {
+            "segment": "AggregateBook",
+            "demand_notional": "1170.1831"
+          }
+        ],
+        "price_elasticity": -1.8,
+        "yield_semi_elasticity_per_bp": 0.0007365211213762083,
+        "marginal_dq_dp": -20.77090956360288
+      },
+      "demand_change_notional": "4.3024",
+      "demand_change_pct": 0.003690235619462995,
+      "clean_price_change_pct": -0.0020442650851861498,
+      "arc_price_elasticity": -1.7999985929754923
+    },
+    {
+      "yield_shock_bps": 10.0,
+      "point": {
+        "clean_price_pct": "101.200459",
+        "dirty_price_pct": "101.221519",
+        "accrued_interest_pct": "0.021060",
+        "ytm": 0.07457746106187729,
+        "fair_value_ytm": 0.07157746106187729,
+        "expected_demand_notional": "1174.4993",
+        "segment_breakdown": [
+          {
+            "segment": "AggregateBook",
+            "demand_notional": "1174.4993"
+          }
+        ],
+        "price_elasticity": -1.8,
+        "yield_semi_elasticity_per_bp": 0.0007361860287263215,
+        "marginal_dq_dp": -20.89020990364632
+      },
+      "demand_change_notional": "8.6186",
+      "demand_change_pct": 0.0073924011473657705,
+      "clean_price_change_pct": -0.004083424095044739,
+      "arc_price_elasticity": -1.7999943744859654
+    }
+  ],
+  "finite_difference_check": {
+    "step_bps": 0.25,
+    "lower": {
+      "clean_price_pct": "101.625797",
+      "dirty_price_pct": "101.646857",
+      "accrued_interest_pct": "0.021060",
+      "ytm": 0.0735524610618773,
+      "fair_value_ytm": 0.07157746106187729,
+      "expected_demand_notional": "1165.6659",
+      "segment_breakdown": [
+        {
+          "segment": "AggregateBook",
+          "demand_notional": "1165.6659"
+        }
+      ],
+      "price_elasticity": -1.8,
+      "yield_semi_elasticity_per_bp": 0.0007368730028978156,
+      "marginal_dq_dp": -20.64631947351471
+    },
+    "upper": {
+      "clean_price_pct": "101.604999",
+      "dirty_price_pct": "101.626059",
+      "accrued_interest_pct": "0.021060",
+      "ytm": 0.07360246106187729,
+      "fair_value_ytm": 0.07157746106187729,
+      "expected_demand_notional": "1166.0955",
+      "segment_breakdown": [
+        {
+          "segment": "AggregateBook",
+          "demand_notional": "1166.0955"
+        }
+      ],
+      "price_elasticity": -1.8,
+      "yield_semi_elasticity_per_bp": 0.0007368394888609333,
+      "marginal_dq_dp": -20.65815548555108
+    },
+    "marginal_dq_dp": -20.652236712353822,
+    "price_elasticity": -1.8000000011720314,
+    "yield_semi_elasticity_per_bp": 0.0007368562484742757,
+    "marginal_dq_dp_abs_error": 1.3447259306076376e-8,
+    "price_elasticity_abs_error": 1.1720313608520883e-9,
+    "yield_semi_elasticity_per_bp_abs_error": 2.634663212423838e-12
+  }
+}

@@ -2,6 +2,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use chrono::NaiveDate;
+use rayon::prelude::*;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +53,11 @@ pub struct BenchmarkReport {
     pub environment: BenchmarkEnvironment,
     pub latency_benchmarks: Vec<LatencyBenchmark>,
     pub batch_scaling: ParallelScalingBenchmark,
+    pub unshared_batch_scaling: ParallelScalingBenchmark,
+    pub price_only_million_scaling: ParallelScalingBenchmark,
 }
+
+const PRICE_ONLY_MILLION_BATCH_SIZE: usize = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BenchmarkEnvironment {
@@ -184,6 +189,36 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
         1500,
         || pricer.price(black_box(&fixed_req), black_box(&market)),
     )?;
+    let b_fixed_preparation =
+        measure_latency("10Y Fixed Full-Valuation Preparation", 100, 1000, || {
+            pricer.prepare_bond(
+                &fixed_req.bond,
+                fixed_req.settlement_date,
+                black_box(&market),
+            )
+        })?;
+    let fixed_prepared =
+        pricer.prepare_bond(&fixed_req.bond, fixed_req.settlement_date, &market)?;
+    let b_fixed_prepared_valuation = measure_latency(
+        "10Y Fixed Prepared Valuation (All Metrics + Cash Flows)",
+        200,
+        1500,
+        || {
+            pricer.price_prepared(
+                &fixed_prepared,
+                black_box(&fixed_req.quote),
+                black_box(&market),
+            )
+        },
+    )?;
+    let full_json_sample = pricer.price(&fixed_req, &market)?;
+    let mut json_buffer = Vec::with_capacity(16 * 1024);
+    let b_full_json = measure_latency("Full Valuation JSON Serialization", 100, 1000, || {
+        json_buffer.clear();
+        serde_json::to_writer_pretty(&mut json_buffer, black_box(&full_json_sample))
+            .map(|()| json_buffer.len())
+            .map_err(|error| EngineError::IoOrFormat(error.to_string()))
+    })?;
     let b_complex = measure_latency(
         "Complex Amortizing Step-Up Callable Bond (YTM/YTC/YTW + EffDur)",
         100,
@@ -213,20 +248,22 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
         "150-Point Grid with Independent Schedule Resolution",
         10,
         60,
-        || pricer.price_batch(black_box(&grid_requests), black_box(&market)),
+        || {
+            let requests = black_box(&grid_requests);
+            let market = black_box(&market);
+            let results: Vec<Result<_, _>> = requests
+                .par_iter()
+                .with_min_len(8)
+                .map(|request| pricer.price(request, market))
+                .collect();
+            results.into_iter().collect::<Result<Vec<_>, EngineError>>()
+        },
     )?;
     let b_grid_prepared = measure_latency(
-        "150-Point Grid with Prepared Schedule Reuse",
+        "150-Point Full-Valuation Grid (Prepared Pricing Only)",
         10,
         60,
-        || {
-            let prepared = pricer.prepare_bond(
-                &grid_base_req.bond,
-                grid_base_req.settlement_date,
-                black_box(&market),
-            )?;
-            pricer.price_prepared_batch(&prepared, black_box(&grid_quotes), black_box(&market))
-        },
+        || pricer.price_prepared_batch(&grid_prepared, black_box(&grid_quotes), black_box(&market)),
     )?;
     let b_book = measure_latency(
         "150-Point Primary Book-Building & Clearing Optimization",
@@ -254,15 +291,21 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
     // Warm up rayon pool and allocator.
     let _ = pricer.price_batch(&batch[..batch_size.min(64)], &market)?;
 
-    let t_seq0 = Instant::now();
-    let seq_res = pricer.price_batch_sequential(black_box(&batch), black_box(&market))?;
-    black_box(&seq_res);
-    let seq_secs = t_seq0.elapsed().as_secs_f64().max(1e-9);
-
-    let t_par0 = Instant::now();
-    let par_res = pricer.price_batch(black_box(&batch), black_box(&market))?;
-    black_box(&par_res);
-    let par_secs = t_par0.elapsed().as_secs_f64().max(1e-9);
+    let mut sequential_op = || pricer.price_batch_sequential(black_box(&batch), black_box(&market));
+    let mut parallel_op = || pricer.price_batch(black_box(&batch), black_box(&market));
+    let (mut sequential_samples, mut parallel_samples) =
+        (Vec::with_capacity(3), Vec::with_capacity(3));
+    for pass in 0..3 {
+        if pass % 2 == 0 {
+            sequential_samples.push(measure_once(&mut sequential_op)?);
+            parallel_samples.push(measure_once(&mut parallel_op)?);
+        } else {
+            parallel_samples.push(measure_once(&mut parallel_op)?);
+            sequential_samples.push(measure_once(&mut sequential_op)?);
+        }
+    }
+    let seq_secs = median_seconds(&mut sequential_samples);
+    let par_secs = median_seconds(&mut parallel_samples);
 
     let batch_scaling = ParallelScalingBenchmark {
         batch_size,
@@ -272,6 +315,87 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
         sequential_bonds_per_sec: (batch_size as f64) / seq_secs,
         parallel_bonds_per_sec: (batch_size as f64) / par_secs,
         speedup_factor: seq_secs / par_secs,
+    };
+
+    // Control measurement that deliberately prepares each request independently, matching the
+    // pre-cohort full-batch behavior so reuse gains remain visible in the report.
+    let mut unshared_sequential_op = || {
+        batch
+            .iter()
+            .map(|request| pricer.price(black_box(request), black_box(&market)))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let mut unshared_parallel_op = || {
+        let results: Vec<_> = batch
+            .par_iter()
+            .with_min_len(8)
+            .map(|request| pricer.price(black_box(request), black_box(&market)))
+            .collect();
+        results.into_iter().collect::<Result<Vec<_>, _>>()
+    };
+    let (mut unshared_seq_samples, mut unshared_par_samples) =
+        (Vec::with_capacity(3), Vec::with_capacity(3));
+    for pass in 0..3 {
+        if pass % 2 == 0 {
+            unshared_seq_samples.push(measure_once(&mut unshared_sequential_op)?);
+            unshared_par_samples.push(measure_once(&mut unshared_parallel_op)?);
+        } else {
+            unshared_par_samples.push(measure_once(&mut unshared_parallel_op)?);
+            unshared_seq_samples.push(measure_once(&mut unshared_sequential_op)?);
+        }
+    }
+    let unshared_seq_secs = median_seconds(&mut unshared_seq_samples);
+    let unshared_par_secs = median_seconds(&mut unshared_par_samples);
+    let unshared_batch_scaling = ParallelScalingBenchmark {
+        batch_size,
+        threads: rayon::current_num_threads(),
+        sequential_ms: unshared_seq_secs * 1000.0,
+        parallel_ms: unshared_par_secs * 1000.0,
+        sequential_bonds_per_sec: batch_size as f64 / unshared_seq_secs,
+        parallel_bonds_per_sec: batch_size as f64 / unshared_par_secs,
+        speedup_factor: unshared_seq_secs / unshared_par_secs,
+    };
+
+    // The compact workload holds term-sheet preparation constant and measures one million
+    // quote evaluations without building the large per-bond cash-flow/risk objects.
+    let first_fast_quote = PricingInput::YieldToMaturity(0.07);
+    let fast_prepared = pricer.prepare_bond_for_price_only(
+        &book_req.bond,
+        book_req.settlement_date,
+        &first_fast_quote,
+        &market,
+    )?;
+    let fast_quotes: Vec<PricingInput> = (0..PRICE_ONLY_MILLION_BATCH_SIZE)
+        .map(|i| PricingInput::YieldToMaturity(0.045 + (i % 1_000) as f64 * 0.00001))
+        .collect();
+    let _ = pricer.price_only_prepared_batch_sequential(&fast_prepared, &fast_quotes[..64])?;
+    let _ = pricer.price_only_prepared_batch(&fast_prepared, &fast_quotes[..64])?;
+
+    let mut fast_sequential_op =
+        || pricer.price_only_prepared_batch_sequential(&fast_prepared, &fast_quotes);
+    let mut fast_parallel_op = || pricer.price_only_prepared_batch(&fast_prepared, &fast_quotes);
+    let (mut fast_seq_samples, mut fast_par_samples) =
+        (Vec::with_capacity(3), Vec::with_capacity(3));
+    for pass in 0..3 {
+        if pass % 2 == 0 {
+            fast_seq_samples.push(measure_once(&mut fast_sequential_op)?);
+            fast_par_samples.push(measure_once(&mut fast_parallel_op)?);
+        } else {
+            fast_par_samples.push(measure_once(&mut fast_parallel_op)?);
+            fast_seq_samples.push(measure_once(&mut fast_sequential_op)?);
+        }
+    }
+    let fast_seq_secs = median_seconds(&mut fast_seq_samples);
+    let fast_par_secs = median_seconds(&mut fast_par_samples);
+
+    let price_only_million_scaling = ParallelScalingBenchmark {
+        batch_size: PRICE_ONLY_MILLION_BATCH_SIZE,
+        threads: rayon::current_num_threads(),
+        sequential_ms: fast_seq_secs * 1000.0,
+        parallel_ms: fast_par_secs * 1000.0,
+        sequential_bonds_per_sec: PRICE_ONLY_MILLION_BATCH_SIZE as f64 / fast_seq_secs,
+        parallel_bonds_per_sec: PRICE_ONLY_MILLION_BATCH_SIZE as f64 / fast_par_secs,
+        speedup_factor: fast_seq_secs / fast_par_secs,
     };
 
     Ok(BenchmarkReport {
@@ -288,13 +412,32 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
         latency_benchmarks: vec![
             b_curve,
             b_fixed,
+            b_fixed_preparation,
+            b_fixed_prepared_valuation,
+            b_full_json,
             b_complex,
             b_grid_independent,
             b_grid_prepared,
             b_book,
         ],
         batch_scaling,
+        unshared_batch_scaling,
+        price_only_million_scaling,
     })
+}
+
+fn measure_once<T, F>(operation: &mut F) -> Result<f64, EngineError>
+where
+    F: FnMut() -> Result<T, EngineError>,
+{
+    let start = Instant::now();
+    black_box(operation()?);
+    Ok(start.elapsed().as_secs_f64().max(1e-9))
+}
+
+fn median_seconds(samples: &mut [f64]) -> f64 {
+    samples.sort_by(f64::total_cmp);
+    samples[samples.len() / 2].max(1e-9)
 }
 
 fn measure_latency<T, F>(

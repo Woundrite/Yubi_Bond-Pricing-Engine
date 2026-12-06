@@ -49,6 +49,8 @@ pub use elasticity::{
     LogisticSpreadModel, SegmentDemand,
 };
 pub use error::EngineError;
-pub use pricing::{BondValuation, DiscountedCashFlow, PricingEngine, PricingInput, PricingRequest};
+pub use pricing::{
+    BondValuation, DiscountedCashFlow, PriceOnlyResult, PricingEngine, PricingInput, PricingRequest,
+};
 pub use qa::{run_qa_suite, InvariantCheckResult, QaReport};
 pub use schedule::{generate_schedule, CouponPeriod, ScheduleConfig, StubRule};

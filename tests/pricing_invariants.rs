@@ -89,26 +89,47 @@ fn bullet_bond(id: &str) -> BondTermSheet {
 }
 
 #[test]
+fn act360_discount_exponents_accumulate_day_count_year_fractions() {
+    let market = sample_market();
+    let mut bond = bullet_bond("ACT360_EXPONENTS");
+    bond.day_count = DayCountConvention::Act360;
+    let valuation = PricingEngine::new()
+        .price(
+            &PricingRequest {
+                bond,
+                quote: PricingInput::YieldToMaturity(0.07),
+                settlement_date: Some(d(2026, 3, 17)),
+            },
+            &market,
+        )
+        .unwrap();
+
+    let first = 2.0 * 120.0 / 360.0;
+    assert!((valuation.cash_flows[0].period_exponent - first).abs() < 1e-14);
+    let second = first + 2.0 * 184.0 / 360.0;
+    assert!((valuation.cash_flows[1].period_exponent - second).abs() < 1e-14);
+}
+
+#[test]
 fn short_stub_discount_exponent_uses_notional_regular_period() {
     let market = sample_market();
     let mut bond = bullet_bond("SHORT_STUB_REGULAR_REFERENCE");
-    bond.issue_date = d(2026, 2, 10);
-    bond.dated_date = d(2026, 2, 10);
-    bond.maturity_date = d(2026, 12, 31);
-    bond.schedule.frequency = Frequency::Quarterly;
-    bond.schedule.first_coupon_date = Some(d(2026, 3, 31));
-    bond.schedule.end_of_month = true;
+    bond.issue_date = d(2025, 2, 26);
+    bond.dated_date = d(2025, 2, 26);
+    bond.maturity_date = d(2027, 6, 30);
+    bond.schedule.first_coupon_date = Some(d(2025, 6, 30));
 
-    let resolved = bond.resolve_schedule(&market, d(2026, 3, 16)).unwrap();
+    let resolved = bond.resolve_schedule(&market, d(2025, 4, 18)).unwrap();
     assert_eq!(resolved.active_period_index, Some(0));
     assert!(resolved.cash_flows[0].is_stub);
-    assert!((resolved.active_period_full_fraction - 0.25).abs() < 1e-14);
+    assert_eq!(resolved.periods[0].ref_start, d(2024, 12, 30));
+    assert!((resolved.active_period_full_fraction - 0.5).abs() < 1e-14);
 
-    // Fifteen days remain in the short 49-day accrual, but the ICMA discount exponent
-    // is relative to the notional 90-day quarterly reference period: 15 / 90 = 1 / 6.
+    // The 73 remaining days belong to the 182-day notional reference period,
+    // not the 124-day short accrual beginning on the issue date.
     let remaining =
         resolved.active_period_remaining_fraction / resolved.active_period_full_fraction;
-    assert!((remaining - 1.0 / 6.0).abs() < 1e-12);
+    assert!((remaining - 73.0 / 182.0).abs() < 1e-12);
 }
 
 #[test]

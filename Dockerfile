@@ -13,7 +13,7 @@ COPY src ./src
 COPY tests ./tests
 COPY data ./data
 
-# Verify full test suite & clippy gates during image build, then compile release binary
+# Verify the full test suite during image build, then compile the release binary
 RUN cargo test --locked --release \
     && cargo build --locked --release --bin yubi-engine
 

@@ -2,6 +2,8 @@
 
 A deterministic, high-throughput Rust fixed-income pricing and primary-market book-building optimization engine packaged as a reproducible multi-stage Docker runtime.
 
+**Submission branch:** [improve](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve) · **Target commit SHA:** recorded in [SUBMISSION.md](SUBMISSION.md)
+
 ## Architectural Execution Flow
 
 ```
@@ -29,16 +31,16 @@ The core financial engine (`src/lib.rs`) is strictly decoupled from the CLI (`sr
 
 ## One-Command End-to-End Execution
 
-Build the pinned container image (which runs `cargo test --locked --release` during build) and execute the complete sample pricing, standalone demand analysis, book-building calibration/optimization, invariant QA suite, and latency/throughput benchmarks:
+Run the full sample pricing, standalone demand analysis, book-building calibration/optimization, invariant QA suite, and latency/throughput benchmarks with one command. The container build runs `cargo test --locked --release` before producing the runtime image and saves artifacts under `output/`:
 
 ```bash
-docker build -t yubi-bond-engine . && docker run --rm yubi-bond-engine
+make run
 ```
 
-To persist output artifacts (`pricing_results.json`, `pricing_summary.csv`, `bookbuild_result.json`, `bookbuild_grid.csv`, `demand_analysis.json`, `demand_scenarios.csv`, `qa_report.json`, `benchmark_report.json`, `run_summary.json`) onto your host:
+The `Makefile` builds the pinned image and runs it with the host `output/` directory mounted. This completes the end-to-end sample run in the measured environment in under three minutes. The outputs are `pricing_results.json`, `pricing_summary.csv`, `bookbuild_result.json`, `bookbuild_grid.csv`, `demand_analysis.json`, `demand_scenarios.csv`, `qa_report.json`, `benchmark_report.json`, and `run_summary.json`.
 
 ```bash
-docker run --rm -v "$(pwd)/output:/app/output" yubi-bond-engine
+The equivalent direct Docker sequence is `docker build -t yubi-bond-engine .` followed by `docker run --rm -v "$(pwd)/output:/app/output" yubi-bond-engine`.
 ```
 
 ## Targeted CLI Usage (Custom / Out-of-Sample Evaluation)
@@ -86,11 +88,30 @@ An unsmoothed empirical order book is a step function: away from bid discontinui
 
 ## Full-Precision Internals and Prepared Reuse
 
-`PreparedBond` resolves the schedule, future flow points, accrued interest, and curve fair value once per bond/settlement, then shares that immutable state across related quotes. Demand shocks, book-building grids, and calibration observations reuse it without a global mutable cache or invalidation risk. Rayon workers share the same prepared value by reference.
+`PreparedBond` resolves the schedule, future flow points, accrued interest, and curve fair value once per bond/settlement, then shares that immutable state across related quotes. Demand shocks, book-building grids, and calibration observations reuse it without a global mutable cache or invalidation risk. Rayon workers share the same prepared value by reference. Curve-priced cohorts precompute discount factors for base and risk-shifted curves; repeated curve lookups use an 8,192-slot worker-local direct-mapped cache, avoiding locks and unbounded growth.
 
 Internal valuations and demand estimates retain unrounded `f64` prices and quantities for analytical derivatives, scenarios, finite differences, coverage, proceeds, and objectives. Existing public `Decimal` outputs keep their rounding at the serialization boundary. `demand_change_notional` remains the exact difference of the displayed rounded quantities.
 
-The benchmark command compares matched 150-point grids, including preparation cost. In the final Windows release verification (12 threads), independent schedule resolution took `p50=993.4µs`, versus `336.7µs` with prepared reuse—a **2.95× median speedup**.
+Full valuation batches group requests by economic term-sheet contents and settlement date, resolve each cohort once, and retain each request's ID and output position. Option-date cash flows are prepared once per bond. In the latest Windows x86_64 release run (12 Rayon threads), a 1,000-request mixed batch measured `111,986 valuations/s` sequentially and `210,979/s` in parallel (**1.88×**); independent preparation measured `13,131/s` and `63,646/s` on the same batch. A 10Y fixed valuation measured `p50=19.3µs`; preparation was `16.8µs`, prepared evaluation with all metrics and cash flows `4.0µs`, and full JSON serialization `17.0µs`. For a 150-point grid, independent preparation plus pricing measured `p50=1,061.1µs`; prepared pricing measured `174.4µs` (**6.08×**).
+
+CLI JSON is written through a buffered writer to avoid holding a second full-size serialized string in memory.
+
+The one-million compact quote workload remains separate: it uses one prepared 10Y fixed bond, varies YTM quotes, and omits risk and detailed cash-flow output. It measured `1.492M quotes/s` sequentially and `5.836M quotes/s` in parallel (**3.91×**).
+
+## High-Throughput Price-Only API
+
+Callers that need only prices can use `PricingEngine::price_only` and `price_only_batch`, or the same-bond cohort APIs. These return clean, dirty, and accrued prices without calculating unused risk or allocating detailed discounted-cash-flow output. `price_only_quotes_for_bond` resolves a schedule once and prices a quote slice in parallel; sequential counterparts are available for single-thread execution. The complete `BondValuation` path remains available through `price`, `price_batch`, and `price_quotes_for_bond`; `price_batch` shares preparation across matching terms and settlement dates.
+
+```rust
+let prices = engine.price_only_quotes_for_bond(
+    &bond,
+    settlement_date,
+    &quotes,
+    &market,
+)?;
+```
+
+The release benchmark report includes a one-million-quote compact workload with separate sequential and Rayon throughput. This measures repeated quotes for one bond; it is intentionally distinct from the heterogeneous full-valuation batch metric.
 
 Local example:
 
@@ -111,6 +132,7 @@ cargo run --locked --release -- run-all --data-dir data --output-dir output
 
 - `Cargo.toml` / `Cargo.lock`: Pinned Rust dependencies (`rust:1.87.0` toolchain).
 - `Dockerfile`: Multi-stage reproducible build + minimal Debian Bookworm runtime.
+- `Makefile`: One-command build and end-to-end sample run (`make run`).
 - `src/`: Modular core pricing, curve bootstrapping, elasticity, calibration, book-building, QA, benchmark, and CLI modules.
 - `tests/`: Automated unit, edge-case, and financial invariant verification suites.
 - `data/`: Sample market snapshot, multi-convention portfolio, and primary book-building scenario.

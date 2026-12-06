@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -131,6 +132,8 @@ struct RunAllSummary {
     qa_total: usize,
     batch_parallel_bonds_per_sec: f64,
     parallel_speedup: f64,
+    price_only_million_single_thread_bonds_per_sec: f64,
+    price_only_million_parallel_bonds_per_sec: f64,
 }
 
 fn main() -> ExitCode {
@@ -236,6 +239,12 @@ fn cmd_run_all(
         qa_total: qa_report.total_checks,
         batch_parallel_bonds_per_sec: bench_report.batch_scaling.parallel_bonds_per_sec,
         parallel_speedup: bench_report.batch_scaling.speedup_factor,
+        price_only_million_single_thread_bonds_per_sec: bench_report
+            .price_only_million_scaling
+            .sequential_bonds_per_sec,
+        price_only_million_parallel_bonds_per_sec: bench_report
+            .price_only_million_scaling
+            .parallel_bonds_per_sec,
     };
     write_json(&output_dir.join("run_summary.json"), &summary)?;
 
@@ -441,8 +450,14 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
             fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
         }
     }
-    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    fs::write(path, body).map_err(|e| format!("failed to write {}: {e}", path.display()))
+    let file =
+        fs::File::create(path).map_err(|e| format!("failed to create {}: {e}", path.display()))?;
+    let mut writer = BufWriter::with_capacity(64 * 1024, file);
+    serde_json::to_writer_pretty(&mut writer, value)
+        .map_err(|e| format!("failed to serialize {}: {e}", path.display()))?;
+    writer
+        .flush()
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 fn write_pricing_csv(path: &Path, vals: &[BondValuation]) -> Result<(), String> {
@@ -735,6 +750,17 @@ fn print_run_all_report(
         bs.parallel_ms,
         bs.parallel_bonds_per_sec,
         bs.speedup_factor
+    );
+    let compact = &bench.price_only_million_scaling;
+    println!(
+        "  Price-only {} Quotes: seq={:.2}ms ({:.0}/s) | par({}t)={:.2}ms ({:.0}/s) | speedup={:.2}x",
+        compact.batch_size,
+        compact.sequential_ms,
+        compact.sequential_bonds_per_sec,
+        compact.threads,
+        compact.parallel_ms,
+        compact.parallel_bonds_per_sec,
+        compact.speedup_factor
     );
     println!("\nArtifacts written to: {}", output_dir.display());
 }
