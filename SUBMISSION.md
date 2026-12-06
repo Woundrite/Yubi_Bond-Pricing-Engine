@@ -8,7 +8,7 @@
 
 **GitHub Repository Link:** [Yubi_Bond-Pricing-Engine](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve)
 
-**Target Commit Hash:** pending final frozen commit
+**Target Commit Hash:** 8f9af56fea53e7da937bff0fde7bdea5fbd7a6dc
 ## 1. Problem Definition
 
 Build a deterministic, high-throughput engine for market curves, complex term sheets, day counts, cash flows, investor demand elasticity, and primary-market clearing-price optimization.
