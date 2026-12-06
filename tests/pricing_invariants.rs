@@ -89,6 +89,29 @@ fn bullet_bond(id: &str) -> BondTermSheet {
 }
 
 #[test]
+fn short_stub_discount_exponent_uses_notional_regular_period() {
+    let market = sample_market();
+    let mut bond = bullet_bond("SHORT_STUB_REGULAR_REFERENCE");
+    bond.issue_date = d(2026, 2, 10);
+    bond.dated_date = d(2026, 2, 10);
+    bond.maturity_date = d(2026, 12, 31);
+    bond.schedule.frequency = Frequency::Quarterly;
+    bond.schedule.first_coupon_date = Some(d(2026, 3, 31));
+    bond.schedule.end_of_month = true;
+
+    let resolved = bond.resolve_schedule(&market, d(2026, 3, 16)).unwrap();
+    assert_eq!(resolved.active_period_index, Some(0));
+    assert!(resolved.cash_flows[0].is_stub);
+    assert!((resolved.active_period_full_fraction - 0.25).abs() < 1e-14);
+
+    // Fifteen days remain in the short 49-day accrual, but the ICMA discount exponent
+    // is relative to the notional 90-day quarterly reference period: 15 / 90 = 1 / 6.
+    let remaining =
+        resolved.active_period_remaining_fraction / resolved.active_period_full_fraction;
+    assert!((remaining - 1.0 / 6.0).abs() < 1e-12);
+}
+
+#[test]
 fn par_bond_identity_and_roundtrip_ytm_zspread() {
     let market = sample_market();
     let pricer = PricingEngine::new();

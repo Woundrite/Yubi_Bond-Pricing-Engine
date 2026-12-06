@@ -356,7 +356,21 @@ impl BondTermSheet {
 
             if in_accrual || in_ex_div {
                 active_period_index = Some(idx);
-                active_period_full_fraction = dcf_f64;
+                // Full-period reference must be the notional regular period (ref_start..ref_end),
+                // not the possibly shortened stub period, so remaining/full is the true
+                // fraction of a regular coupon period still to run (ICMA convention).
+                active_period_full_fraction = year_fraction(
+                    self.day_count,
+                    period.ref_start,
+                    period.ref_end,
+                    DayCountContext {
+                        ref_start: Some(period.ref_start),
+                        ref_end: Some(period.ref_end),
+                        frequency: Some(self.schedule.frequency),
+                        eom: self.schedule.end_of_month,
+                        termination_date: Some(self.maturity_date),
+                    },
+                )?;
 
                 if self.schedule.frequency != Frequency::Zero {
                     if in_ex_div {
