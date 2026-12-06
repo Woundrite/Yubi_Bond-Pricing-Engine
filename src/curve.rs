@@ -1,4 +1,6 @@
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -236,12 +238,18 @@ impl CubicSpline {
     }
 }
 
+static NEXT_CURVE_CACHE_ID: AtomicU64 = AtomicU64::new(1);
+thread_local! {
+    static DISCOUNT_FACTOR_CACHE: RefCell<HashMap<(u64, u64), f64>> = RefCell::new(HashMap::new());
+}
+
 /// Deterministic zero/discount yield curve using `libm` transcendentals.
 #[derive(Debug, Clone)]
 pub struct YieldCurve {
     pub curve_id: String,
     pub day_count: DayCountConvention,
     pub interpolation: InterpolationMethod,
+    cache_id: u64,
     tenors: Vec<f64>,
     zero_rates: Vec<f64>,
     log_discounts: Vec<f64>,
@@ -388,6 +396,7 @@ impl YieldCurve {
             curve_id: curve_id.to_string(),
             day_count,
             interpolation,
+            cache_id: NEXT_CURVE_CACHE_ID.fetch_add(1, Ordering::Relaxed),
             tenors,
             zero_rates,
             log_discounts,
@@ -466,6 +475,26 @@ impl YieldCurve {
         }
         let r = self.zero_rate(t)?;
         Ok(libm::exp(-r * t))
+    }
+
+    /// Worker-local memoization for repeated payment dates across bonds in one process.
+    pub(crate) fn discount_factor_cached(&self, t: f64) -> Result<f64, EngineError> {
+        if !t.is_finite() || t < 0.0 {
+            return self.discount_factor(t);
+        }
+        let key = (self.cache_id, t.to_bits());
+        DISCOUNT_FACTOR_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some(&value) = cache.get(&key) {
+                return Ok(value);
+            }
+            let value = self.discount_factor(t)?;
+            if cache.len() >= 8192 {
+                cache.clear();
+            }
+            cache.insert(key, value);
+            Ok(value)
+        })
     }
 
     /// Returns simple-compounded forward rate over `[t1, t2]`: `(DF(t1)/DF(t2) - 1) / (t2 - t1)`.

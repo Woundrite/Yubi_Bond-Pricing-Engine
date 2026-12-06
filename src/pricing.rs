@@ -925,7 +925,7 @@ fn price_from_curve_with_z(
     let mut c = 0.0_f64;
     for idx in 0..flows.len() {
         let t = flows.curve_times[idx];
-        let df = curve.discount_factor(t)? * libm::exp(-z * t);
+        let df = curve.discount_factor_cached(t)? * libm::exp(-z * t);
         kahan_add(&mut sum, &mut c, flows.amounts[idx] * df);
     }
     Ok(sum)
@@ -943,7 +943,7 @@ fn price_and_dz_from_curve(
     let mut dp_c = 0.0_f64;
     for idx in 0..flows.len() {
         let t = flows.curve_times[idx];
-        let df = curve.discount_factor(t)? * libm::exp(-z * t);
+        let df = curve.discount_factor_cached(t)? * libm::exp(-z * t);
         let pv = flows.amounts[idx] * df;
         kahan_add(&mut p_sum, &mut p_c, pv);
         kahan_add(&mut dp_sum, &mut dp_c, -t * 1e-4 * pv);
