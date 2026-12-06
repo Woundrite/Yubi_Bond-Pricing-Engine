@@ -1,8 +1,8 @@
-**Submission Header:** Problem 1 – High-Precision Bond Pricing Engine
-**Candidate Name:** Nikhil Bendale
-**Institution & Roll Identifier:** VIT Bhopal University | 23BCE10985
-**Submission Branch:** improve
-**GitHub Repository Link:** [github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve)
+**Submission Header:** Problem 1 – High-Precision Bond Pricing Engine\
+**Candidate Name:** Nikhil Bendale\
+**Institution & Roll Identifier:** VIT Bhopal University | 23BCE10985\
+**Submission Branch:** improve\
+**GitHub Repository Link:** [github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve](https://github.com/Woundrite/Yubi_Bond-Pricing-Engine/tree/improve)\
 **Target Commit Hash:** 7eb144ec5cad5df947cc6023828f33d5e2206594
 
 ## 1. Problem Definition
