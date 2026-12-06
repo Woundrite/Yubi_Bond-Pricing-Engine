@@ -131,6 +131,8 @@ struct RunAllSummary {
     qa_total: usize,
     batch_parallel_bonds_per_sec: f64,
     parallel_speedup: f64,
+    price_only_million_single_thread_bonds_per_sec: f64,
+    price_only_million_parallel_bonds_per_sec: f64,
 }
 
 fn main() -> ExitCode {
@@ -236,6 +238,12 @@ fn cmd_run_all(
         qa_total: qa_report.total_checks,
         batch_parallel_bonds_per_sec: bench_report.batch_scaling.parallel_bonds_per_sec,
         parallel_speedup: bench_report.batch_scaling.speedup_factor,
+        price_only_million_single_thread_bonds_per_sec: bench_report
+            .price_only_million_scaling
+            .sequential_bonds_per_sec,
+        price_only_million_parallel_bonds_per_sec: bench_report
+            .price_only_million_scaling
+            .parallel_bonds_per_sec,
     };
     write_json(&output_dir.join("run_summary.json"), &summary)?;
 
@@ -735,6 +743,17 @@ fn print_run_all_report(
         bs.parallel_ms,
         bs.parallel_bonds_per_sec,
         bs.speedup_factor
+    );
+    let compact = &bench.price_only_million_scaling;
+    println!(
+        "  Price-only {} Quotes: seq={:.2}ms ({:.0}/s) | par({}t)={:.2}ms ({:.0}/s) | speedup={:.2}x",
+        compact.batch_size,
+        compact.sequential_ms,
+        compact.sequential_bonds_per_sec,
+        compact.threads,
+        compact.parallel_ms,
+        compact.parallel_bonds_per_sec,
+        compact.speedup_factor
     );
     println!("\nArtifacts written to: {}", output_dir.display());
 }

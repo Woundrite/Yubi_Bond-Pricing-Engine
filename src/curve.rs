@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::NaiveDate;
@@ -239,8 +239,12 @@ impl CubicSpline {
 }
 
 static NEXT_CURVE_CACHE_ID: AtomicU64 = AtomicU64::new(1);
+const DISCOUNT_FACTOR_CACHE_SIZE: usize = 8192;
 thread_local! {
-    static DISCOUNT_FACTOR_CACHE: RefCell<HashMap<(u64, u64), f64>> = RefCell::new(HashMap::new());
+    // Fixed-size direct-mapped cache avoids HashMap growth and periodic full-cache clears.
+    // Each Rayon worker owns its own table, so lookups need no cross-thread synchronization.
+    static DISCOUNT_FACTOR_CACHE: RefCell<Vec<Option<((u64, u64), f64)>>> =
+        RefCell::new(vec![None; DISCOUNT_FACTOR_CACHE_SIZE]);
 }
 
 /// Deterministic zero/discount yield curve using `libm` transcendentals.
@@ -485,14 +489,18 @@ impl YieldCurve {
         let key = (self.cache_id, t.to_bits());
         DISCOUNT_FACTOR_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if let Some(&value) = cache.get(&key) {
-                return Ok(value);
+            let mixed = key.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ key.1;
+            let mixed = mixed ^ (mixed >> 30);
+            let mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            let mixed = mixed ^ (mixed >> 27);
+            let index = mixed as usize & (DISCOUNT_FACTOR_CACHE_SIZE - 1);
+            if let Some((cached_key, value)) = cache[index] {
+                if cached_key == key {
+                    return Ok(value);
+                }
             }
             let value = self.discount_factor(t)?;
-            if cache.len() >= 8192 {
-                cache.clear();
-            }
-            cache.insert(key, value);
+            cache[index] = Some((key, value));
             Ok(value)
         })
     }

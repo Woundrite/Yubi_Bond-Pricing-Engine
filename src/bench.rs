@@ -52,7 +52,10 @@ pub struct BenchmarkReport {
     pub environment: BenchmarkEnvironment,
     pub latency_benchmarks: Vec<LatencyBenchmark>,
     pub batch_scaling: ParallelScalingBenchmark,
+    pub price_only_million_scaling: ParallelScalingBenchmark,
 }
+
+const PRICE_ONLY_MILLION_BATCH_SIZE: usize = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BenchmarkEnvironment {
@@ -274,6 +277,44 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
         speedup_factor: seq_secs / par_secs,
     };
 
+    // The compact workload holds term-sheet preparation constant and measures one million
+    // quote evaluations without building the large per-bond cash-flow/risk objects.
+    let first_fast_quote = PricingInput::YieldToMaturity(0.07);
+    let fast_prepared = pricer.prepare_bond_for_price_only(
+        &book_req.bond,
+        book_req.settlement_date,
+        &first_fast_quote,
+        &market,
+    )?;
+    let fast_quotes: Vec<PricingInput> = (0..PRICE_ONLY_MILLION_BATCH_SIZE)
+        .map(|i| PricingInput::YieldToMaturity(0.045 + (i % 1_000) as f64 * 0.00001))
+        .collect();
+    let _ = pricer.price_only_prepared_batch_sequential(&fast_prepared, &fast_quotes[..64])?;
+    let _ = pricer.price_only_prepared_batch(&fast_prepared, &fast_quotes[..64])?;
+
+    let t_fast_seq = Instant::now();
+    let fast_seq_result =
+        pricer.price_only_prepared_batch_sequential(&fast_prepared, &fast_quotes)?;
+    black_box(&fast_seq_result);
+    let fast_seq_secs = t_fast_seq.elapsed().as_secs_f64().max(1e-9);
+    drop(fast_seq_result);
+
+    let t_fast_par = Instant::now();
+    let fast_par_result = pricer.price_only_prepared_batch(&fast_prepared, &fast_quotes)?;
+    black_box(&fast_par_result);
+    let fast_par_secs = t_fast_par.elapsed().as_secs_f64().max(1e-9);
+    drop(fast_par_result);
+
+    let price_only_million_scaling = ParallelScalingBenchmark {
+        batch_size: PRICE_ONLY_MILLION_BATCH_SIZE,
+        threads: rayon::current_num_threads(),
+        sequential_ms: fast_seq_secs * 1000.0,
+        parallel_ms: fast_par_secs * 1000.0,
+        sequential_bonds_per_sec: PRICE_ONLY_MILLION_BATCH_SIZE as f64 / fast_seq_secs,
+        parallel_bonds_per_sec: PRICE_ONLY_MILLION_BATCH_SIZE as f64 / fast_par_secs,
+        speedup_factor: fast_seq_secs / fast_par_secs,
+    };
+
     Ok(BenchmarkReport {
         environment: BenchmarkEnvironment {
             os: std::env::consts::OS.to_string(),
@@ -294,6 +335,7 @@ pub fn run_benchmarks(batch_size: usize) -> Result<BenchmarkReport, EngineError>
             b_book,
         ],
         batch_scaling,
+        price_only_million_scaling,
     })
 }
 
