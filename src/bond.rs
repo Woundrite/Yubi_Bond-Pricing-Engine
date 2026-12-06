@@ -9,21 +9,21 @@ use crate::error::EngineError;
 use crate::schedule::{generate_schedule, CouponPeriod, ScheduleConfig};
 
 /// Rate step effective from `effective_date` onward.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RateStep {
     pub effective_date: NaiveDate,
     pub annual_rate: Decimal,
 }
 
 /// Known historical index fixing for a floating-rate note.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HistoricalFixing {
     pub fixing_date: NaiveDate,
     pub rate: Decimal,
 }
 
 /// Coupon payment rule for a bond term sheet.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "coupon_type", rename_all = "snake_case")]
 pub enum CouponSpec {
     Fixed {
@@ -54,7 +54,7 @@ fn default_fixing_lag() -> i32 {
 }
 
 /// Scheduled principal redemption rule.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(tag = "amortization_type", rename_all = "snake_case")]
 pub enum AmortizationSpec {
     #[default]
@@ -64,20 +64,20 @@ pub enum AmortizationSpec {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PrincipalPayment {
     pub payment_date: NaiveDate,
     pub amount: Decimal,
 }
 
 /// Deterministic call or put schedule entry (strike quoted as % of remaining notional, e.g. 100.0).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct OptionEvent {
     pub exercise_date: NaiveDate,
     pub strike_price_pct: Decimal,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct EmbeddedOptionSpec {
     #[serde(default)]
     pub call_schedule: Vec<OptionEvent>,
@@ -86,7 +86,7 @@ pub struct EmbeddedOptionSpec {
 }
 
 /// Complete fixed-income instrument term sheet.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BondTermSheet {
     pub id: String,
     #[serde(default = "default_currency")]

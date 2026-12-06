@@ -10,20 +10,20 @@
     "clean_price_per_unit": "100.125",
     "dirty_price_per_unit": "101.363536",
     "accrued_interest_per_unit": "1.238536",
-    "ytm": 0.07329805929918527,
+    "ytm": 0.07329805929918524,
     "ytc": null,
     "ytp": null,
-    "ytw": 0.07329805929918527,
-    "z_spread_bps": -2.1176089945223846,
+    "ytw": 0.07329805929918524,
+    "z_spread_bps": -2.117608995999547,
     "benchmark_spread_bps": -2.1911133735037778,
     "fair_value_clean_price_pct": "99.973337",
-    "fair_value_ytm": 0.07351717063653565,
-    "macaulay_duration": 7.085738640806766,
-    "modified_duration": 6.835233949142731,
-    "effective_duration": 7.072221662229074,
-    "convexity": 60.527687970428296,
-    "effective_convexity": 61.352790032920296,
-    "dv01_per_100": 0.06928434824723514,
+    "fair_value_ytm": 0.07351717063653562,
+    "macaulay_duration": 7.085738640806765,
+    "modified_duration": 6.83523394914273,
+    "effective_duration": 7.0722216622381175,
+    "convexity": 60.52768797042829,
+    "effective_convexity": 61.35279212269546,
+    "dv01_per_100": 0.06928434824723513,
     "cash_flows": [
       {
         "period_index": 0,
@@ -44,8 +44,8 @@
         "total_pct": "3.675000",
         "period_exponent": 1.6629834254143647,
         "time_years": 0.8328767123287671,
-        "discount_factor": 0.941899716790037,
-        "present_value_pct": 3.461481459203386
+        "discount_factor": 0.9418997167900369,
+        "present_value_pct": 3.4614814592033856
       },
       {
         "period_index": 2,
@@ -55,8 +55,8 @@
         "total_pct": "3.675000",
         "period_exponent": 2.6629834254143647,
         "time_years": 1.3287671232876712,
-        "discount_factor": 0.9086003940103211,
-        "present_value_pct": 3.33910644798793
+        "discount_factor": 0.908600394010321,
+        "present_value_pct": 3.3391064479879295
       },
       {
         "period_index": 3,
@@ -66,8 +66,8 @@
         "total_pct": "3.675000",
         "period_exponent": 3.6629834254143647,
         "time_years": 1.8383561643835618,
-        "discount_factor": 0.8764783142829405,
-        "present_value_pct": 3.2210578049898064
+        "discount_factor": 0.8764783142829404,
+        "present_value_pct": 3.221057804989806
       },
       {
         "period_index": 4,
@@ -77,8 +77,8 @@
         "total_pct": "3.675000",
         "period_exponent": 4.662983425414365,
         "time_years": 2.336986301369863,
-        "discount_factor": 0.8454918581066989,
-        "present_value_pct": 3.1071825785421185
+        "discount_factor": 0.8454918581066988,
+        "present_value_pct": 3.107182578542118
       },
       {
         "period_index": 5,
@@ -88,8 +88,8 @@
         "total_pct": "3.675000",
         "period_exponent": 5.662983425414365,
         "time_years": 2.835616438356164,
-        "discount_factor": 0.8156008773697414,
-        "present_value_pct": 2.9973332243337993
+        "discount_factor": 0.8156008773697413,
+        "present_value_pct": 2.997333224333799
       },
       {
         "period_index": 6,
@@ -99,8 +99,8 @@
         "total_pct": "3.675000",
         "period_exponent": 6.662983425414365,
         "time_years": 3.334246575342466,
-        "discount_factor": 0.7867666433309933,
-        "present_value_pct": 2.8913674142414005
+        "discount_factor": 0.7867666433309932,
+        "present_value_pct": 2.8913674142414
       },
       {
         "period_index": 7,
@@ -110,8 +110,8 @@
         "total_pct": "3.675000",
         "period_exponent": 7.662983425414365,
         "time_years": 3.835616438356164,
-        "discount_factor": 0.758951796440629,
-        "present_value_pct": 2.789147851919312
+        "discount_factor": 0.7589517964406289,
+        "present_value_pct": 2.7891478519193114
       },
       {
         "period_index": 8,
@@ -154,8 +154,8 @@
         "total_pct": "3.675000",
         "period_exponent": 11.662983425414364,
         "time_years": 5.835616438356165,
-        "discount_factor": 0.6571843477858301,
-        "present_value_pct": 2.4151524781129257
+        "discount_factor": 0.65718434778583,
+        "present_value_pct": 2.415152478112925
       },
       {
         "period_index": 12,
@@ -187,8 +187,8 @@
         "total_pct": "3.675000",
         "period_exponent": 14.662983425414364,
         "time_years": 7.3342465753424655,
-        "discount_factor": 0.589918443994969,
-        "present_value_pct": 2.167950281681511
+        "discount_factor": 0.5899184439949688,
+        "present_value_pct": 2.1679502816815104
       },
       {
         "period_index": 15,
@@ -198,8 +198,8 @@
         "total_pct": "3.675000",
         "period_exponent": 15.662983425414364,
         "time_years": 7.841095890410959,
-        "discount_factor": 0.5690628429897558,
-        "present_value_pct": 2.091305947987353
+        "discount_factor": 0.5690628429897557,
+        "present_value_pct": 2.0913059479873524
       },
       {
         "period_index": 16,
@@ -209,8 +209,8 @@
         "total_pct": "3.675000",
         "period_exponent": 16.662983425414364,
         "time_years": 8.33972602739726,
-        "discount_factor": 0.5489445576215028,
-        "present_value_pct": 2.017371249259023
+        "discount_factor": 0.5489445576215027,
+        "present_value_pct": 2.0173712492590226
       },
       {
         "period_index": 17,
@@ -220,8 +220,8 @@
         "total_pct": "3.675000",
         "period_exponent": 17.662983425414364,
         "time_years": 8.838356164383562,
-        "discount_factor": 0.529537521302708,
-        "present_value_pct": 1.946050390787452
+        "discount_factor": 0.5295375213027079,
+        "present_value_pct": 1.9460503907874516
       },
       {
         "period_index": 18,
@@ -231,8 +231,8 @@
         "total_pct": "3.675000",
         "period_exponent": 18.662983425414364,
         "time_years": 9.336986301369864,
-        "discount_factor": 0.5108165889874048,
-        "present_value_pct": 1.8772509645287125
+        "discount_factor": 0.5108165889874047,
+        "present_value_pct": 1.877250964528712
       },
       {
         "period_index": 19,
@@ -242,8 +242,8 @@
         "total_pct": "103.675000",
         "period_exponent": 19.662983425414364,
         "time_years": 9.838356164383562,
-        "discount_factor": 0.4927575045915691,
-        "present_value_pct": 51.086634288530924
+        "discount_factor": 0.492757504591569,
+        "present_value_pct": 51.08663428853091
       }
     ]
   },
@@ -258,14 +258,14 @@
     "clean_price_per_unit": "100420.777000",
     "dirty_price_per_unit": "101173.517000",
     "accrued_interest_per_unit": "752.740000",
-    "ytm": 0.07748373825593997,
+    "ytm": 0.07748373825594015,
     "ytc": null,
     "ytp": null,
-    "ytw": 0.07748373825593997,
+    "ytw": 0.07748373825594015,
     "z_spread_bps": 65.0,
-    "benchmark_spread_bps": 66.14871848125911,
+    "benchmark_spread_bps": 66.14871848126508,
     "fair_value_clean_price_pct": "103.211170",
-    "fair_value_ytm": 0.07086886640781406,
+    "fair_value_ytm": 0.07086886640781365,
     "macaulay_duration": 4.1820507159448725,
     "modified_duration": 4.102579908984416,
     "effective_duration": 4.178458155568184,
@@ -517,19 +517,19 @@
     "clean_price_per_unit": "100850.00",
     "dirty_price_per_unit": "104245.055000",
     "accrued_interest_per_unit": "3395.055000",
-    "ytm": 0.07407927040556868,
-    "ytc": 0.07231717663039346,
+    "ytm": 0.07407927040556879,
+    "ytc": 0.07231717663039351,
     "ytp": null,
-    "ytw": 0.07231717663039346,
-    "z_spread_bps": 22.047303445770478,
+    "ytw": 0.07231717663039351,
+    "z_spread_bps": 22.0473034457701,
     "benchmark_spread_bps": 22.845225861037598,
     "fair_value_clean_price_pct": "101.846225",
-    "fair_value_ytm": 0.07179474781946492,
-    "macaulay_duration": 4.31169655023276,
+    "fair_value_ytm": 0.07179474781946503,
+    "macaulay_duration": 4.311696550232759,
     "modified_duration": 4.157696971138083,
-    "effective_duration": 4.310555192766643,
-    "convexity": 22.206421962713083,
-    "effective_convexity": 21.721896266196662,
+    "effective_duration": 4.310555192766711,
+    "convexity": 22.20642196271308,
+    "effective_convexity": 21.721896266469304,
     "dv01_per_100": 0.04334193494296229,
     "cash_flows": [
       {
@@ -551,8 +551,8 @@
         "total_pct": "3.700000",
         "period_exponent": 1.0824175824175826,
         "time_years": 0.5424657534246575,
-        "discount_factor": 0.9613971486677853,
-        "present_value_pct": 3.5571694500708055
+        "discount_factor": 0.9613971486677851,
+        "present_value_pct": 3.557169450070805
       },
       {
         "period_index": 2,
@@ -595,8 +595,8 @@
         "total_pct": "3.700000",
         "period_exponent": 5.082417582417582,
         "time_years": 2.547945205479452,
-        "discount_factor": 0.8312303823203733,
-        "present_value_pct": 3.075552414585381
+        "discount_factor": 0.8312303823203732,
+        "present_value_pct": 3.0755524145853808
       },
       {
         "period_index": 6,
@@ -606,8 +606,8 @@
         "total_pct": "3.700000",
         "period_exponent": 6.082417582417582,
         "time_years": 3.0465753424657533,
-        "discount_factor": 0.8015415747902761,
-        "present_value_pct": 2.9657038267240217
+        "discount_factor": 0.801541574790276,
+        "present_value_pct": 2.965703826724021
       },
       {
         "period_index": 7,
@@ -617,8 +617,8 @@
         "total_pct": "3.975000",
         "period_exponent": 7.082417582417582,
         "time_years": 3.5452054794520547,
-        "discount_factor": 0.7729131535397308,
-        "present_value_pct": 3.07232978532043
+        "discount_factor": 0.7729131535397307,
+        "present_value_pct": 3.0723297853204294
       },
       {
         "period_index": 8,
@@ -628,8 +628,8 @@
         "total_pct": "28.975000",
         "period_exponent": 8.082417582417582,
         "time_years": 4.043835616438356,
-        "discount_factor": 0.7453072450684048,
-        "present_value_pct": 21.59527742585703
+        "discount_factor": 0.7453072450684047,
+        "present_value_pct": 21.595277425857027
       },
       {
         "period_index": 9,
@@ -639,8 +639,8 @@
         "total_pct": "2.981250",
         "period_exponent": 9.082417582417582,
         "time_years": 4.545205479452055,
-        "discount_factor": 0.7186873285924759,
-        "present_value_pct": 2.142586598366319
+        "discount_factor": 0.7186873285924757,
+        "present_value_pct": 2.1425865983663184
       },
       {
         "period_index": 10,
@@ -650,8 +650,8 @@
         "total_pct": "27.981250",
         "period_exponent": 10.082417582417582,
         "time_years": 5.043835616438356,
-        "discount_factor": 0.6930181877300596,
-        "present_value_pct": 19.39151516542173
+        "discount_factor": 0.6930181877300595,
+        "present_value_pct": 19.391515165421726
       },
       {
         "period_index": 11,
@@ -661,8 +661,8 @@
         "total_pct": "1.987500",
         "period_exponent": 11.082417582417582,
         "time_years": 5.545205479452055,
-        "discount_factor": 0.6682658639122754,
-        "present_value_pct": 1.3281784045256473
+        "discount_factor": 0.6682658639122753,
+        "present_value_pct": 1.328178404525647
       },
       {
         "period_index": 12,
@@ -672,8 +672,8 @@
         "total_pct": "51.987500",
         "period_exponent": 12.082417582417582,
         "time_years": 6.046575342465753,
-        "discount_factor": 0.6443976114583139,
-        "present_value_pct": 33.50062082568909
+        "discount_factor": 0.6443976114583138,
+        "present_value_pct": 33.50062082568908
       }
     ]
   },
@@ -692,15 +692,15 @@
     "ytc": null,
     "ytp": null,
     "ytw": 0.0785,
-    "z_spread_bps": 117.20881103235543,
-    "benchmark_spread_bps": 117.67982258029456,
+    "z_spread_bps": 117.20881103232836,
+    "benchmark_spread_bps": 117.67982258030052,
     "fair_value_clean_price_pct": "103.067472",
-    "fair_value_ytm": 0.06673201774197055,
+    "fair_value_ytm": 0.06673201774196995,
     "macaulay_duration": 2.53523548509069,
     "modified_duration": 2.4864391174114893,
     "effective_duration": 2.50003833079865,
     "convexity": 7.273441523011324,
-    "effective_convexity": 6.73761469214755,
+    "effective_convexity": 6.737614705574449,
     "dv01_per_100": 0.025263500502439307,
     "cash_flows": [
       {
@@ -852,15 +852,15 @@
     "ytc": null,
     "ytp": null,
     "ytw": 0.0725,
-    "z_spread_bps": 9.766666314052685,
-    "benchmark_spread_bps": 10.479201491884888,
+    "z_spread_bps": 9.766666283403564,
+    "benchmark_spread_bps": 10.479201491885581,
     "fair_value_clean_price_pct": "81.313726",
-    "fair_value_ytm": 0.0714520798508115,
+    "fair_value_ytm": 0.07145207985081144,
     "macaulay_duration": 2.9972602739726026,
     "modified_duration": 2.794648274100329,
-    "effective_duration": 3.000004500002041,
+    "effective_duration": 3.000004500029735,
     "convexity": 10.415791632435749,
-    "effective_convexity": 9.00000674989167,
+    "effective_convexity": 9.000025139418135,
     "dv01_per_100": 0.022657841498437668,
     "cash_flows": [
       {
@@ -887,19 +887,19 @@
     "clean_price_per_unit": "994.00",
     "dirty_price_per_unit": "1018.500000",
     "accrued_interest_per_unit": "24.500000",
-    "ytm": 0.05376342194605968,
+    "ytm": 0.05376342194605984,
     "ytc": null,
-    "ytp": 0.054382470223421374,
-    "ytw": 0.054382470223421374,
-    "z_spread_bps": 104.07528423417119,
-    "benchmark_spread_bps": 108.18215210385965,
+    "ytp": 0.05438247022342146,
+    "ytw": 0.05438247022342146,
+    "z_spread_bps": 104.07528423292426,
+    "benchmark_spread_bps": 108.1821521038591,
     "fair_value_clean_price_pct": "104.659826",
-    "fair_value_ytm": 0.042945206735673716,
+    "fair_value_ytm": 0.04294520673567393,
     "macaulay_duration": 4.754219162572211,
     "modified_duration": 4.629763206189847,
-    "effective_duration": 4.825201506798322,
+    "effective_duration": 4.825201506801531,
     "convexity": 26.014922027227943,
-    "effective_convexity": 25.808359539685092,
+    "effective_convexity": 25.80836074296846,
     "dv01_per_100": 0.04715413825504359,
     "cash_flows": [
       {
@@ -943,7 +943,7 @@
         "total_pct": "2.625000",
         "period_exponent": 3.0666666666666664,
         "time_years": 1.5583333333333333,
-        "discount_factor": 0.9218721923484767,
+        "discount_factor": 0.9218721923484766,
         "present_value_pct": 2.4199145049147512
       },
       {
@@ -954,8 +954,8 @@
         "total_pct": "2.625000",
         "period_exponent": 4.066666666666666,
         "time_years": 2.066666666666667,
-        "discount_factor": 0.8977394207118066,
-        "present_value_pct": 2.3565659793684923
+        "discount_factor": 0.8977394207118065,
+        "present_value_pct": 2.356565979368492
       },
       {
         "period_index": 5,
@@ -965,8 +965,8 @@
         "total_pct": "2.625000",
         "period_exponent": 5.066666666666666,
         "time_years": 2.5722222222222224,
-        "discount_factor": 0.8742383968073075,
-        "present_value_pct": 2.2948757916191824
+        "discount_factor": 0.8742383968073074,
+        "present_value_pct": 2.294875791619182
       },
       {
         "period_index": 6,
@@ -976,8 +976,8 @@
         "total_pct": "2.625000",
         "period_exponent": 6.066666666666666,
         "time_years": 3.077777777777778,
-        "discount_factor": 0.8513525827418973,
-        "present_value_pct": 2.2348005296974804
+        "discount_factor": 0.8513525827418972,
+        "present_value_pct": 2.23480052969748
       },
       {
         "period_index": 7,
@@ -1020,7 +1020,7 @@
         "total_pct": "2.625000",
         "period_exponent": 10.066666666666666,
         "time_years": 5.108333333333333,
-        "discount_factor": 0.7656455835956197,
+        "discount_factor": 0.7656455835956196,
         "present_value_pct": 2.0098196569385016
       },
       {

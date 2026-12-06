@@ -9,7 +9,7 @@ use crate::daycount::{
 use crate::error::EngineError;
 
 /// Stub placement strategy when maturity - dated_date is not an exact multiple of coupon period.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum StubRule {
     #[default]
@@ -20,7 +20,7 @@ pub enum StubRule {
 }
 
 /// Schedule construction rules for a bond term sheet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ScheduleConfig {
     pub frequency: Frequency,
     #[serde(default)]

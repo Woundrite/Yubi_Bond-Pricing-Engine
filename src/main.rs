@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -449,8 +450,14 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
             fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
         }
     }
-    let body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    fs::write(path, body).map_err(|e| format!("failed to write {}: {e}", path.display()))
+    let file =
+        fs::File::create(path).map_err(|e| format!("failed to create {}: {e}", path.display()))?;
+    let mut writer = BufWriter::with_capacity(64 * 1024, file);
+    serde_json::to_writer_pretty(&mut writer, value)
+        .map_err(|e| format!("failed to serialize {}: {e}", path.display()))?;
+    writer
+        .flush()
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 fn write_pricing_csv(path: &Path, vals: &[BondValuation]) -> Result<(), String> {
