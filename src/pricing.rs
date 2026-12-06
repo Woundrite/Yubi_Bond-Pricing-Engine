@@ -79,7 +79,7 @@ pub(crate) struct PreparedBond<'a> {
     bond: &'a BondTermSheet,
     settlement_date: NaiveDate,
     schedule: ResolvedSchedule,
-    flows: Vec<FutureFlowPoint>,
+    flows: FlowSeries,
     accrued_pct: Decimal,
     pub(crate) fair_value_clean_price_pct: Option<Decimal>,
     precise_fair_value_clean_price_pct: Option<f64>,
@@ -360,6 +360,7 @@ impl PricingEngine {
         let accrued_interest_per_unit = (accrued_out * ratio).round_dp(scale);
 
         let discounted_flows = future_flows
+            .points
             .iter()
             .zip(dcf_list.iter())
             .map(|(fp, &(df, pv))| DiscountedCashFlow {
@@ -445,7 +446,7 @@ impl PricingEngine {
 
     fn solve_yield(
         &self,
-        flows: &[FutureFlowPoint],
+        flows: &FlowSeries,
         freq: f64,
         target_dirty: f64,
         bond_id: &str,
@@ -476,7 +477,7 @@ impl PricingEngine {
 
     fn solve_z_spread(
         &self,
-        flows: &[FutureFlowPoint],
+        flows: &FlowSeries,
         curve: &YieldCurve,
         target_dirty: f64,
         bond_id: &str,
@@ -545,6 +546,44 @@ struct FutureFlowPoint {
     curve_time_years: f64,
 }
 
+/// Hot-loop numeric inputs are contiguous; descriptive cash flows stay outside the solver stride.
+#[derive(Debug, Clone)]
+struct FlowSeries {
+    points: Vec<FutureFlowPoint>,
+    amounts: Vec<f64>,
+    exponents: Vec<f64>,
+    curve_times: Vec<f64>,
+}
+
+impl From<Vec<FutureFlowPoint>> for FlowSeries {
+    fn from(points: Vec<FutureFlowPoint>) -> Self {
+        let mut amounts = Vec::with_capacity(points.len());
+        let mut exponents = Vec::with_capacity(points.len());
+        let mut curve_times = Vec::with_capacity(points.len());
+        for point in &points {
+            amounts.push(point.total_f64);
+            exponents.push(point.period_exponent);
+            curve_times.push(point.curve_time_years);
+        }
+        Self {
+            points,
+            amounts,
+            exponents,
+            curve_times,
+        }
+    }
+}
+
+impl FlowSeries {
+    fn len(&self) -> usize {
+        self.points.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+}
+
 fn effective_compounding_freq(freq: Frequency) -> f64 {
     match freq {
         Frequency::Zero | Frequency::Annual => 1.0,
@@ -558,7 +597,7 @@ fn build_future_flow_points(
     bond: &BondTermSheet,
     resolved: &ResolvedSchedule,
     market: &MarketSnapshot,
-) -> Result<Vec<FutureFlowPoint>, EngineError> {
+) -> Result<FlowSeries, EngineError> {
     let curve_dc = match &bond.benchmark_curve_id {
         Some(cid) => market.curve(cid)?.day_count,
         None => bond.day_count,
@@ -594,7 +633,7 @@ fn build_future_flow_points(
         });
     }
 
-    Ok(out)
+    Ok(out.into())
 }
 
 /// Computes yield-compounding exponents from the bond day count, never from whole-period
@@ -719,11 +758,11 @@ fn truncate_flows_for_option(
     resolved: &ResolvedSchedule,
     market: &MarketSnapshot,
     ev: &OptionEvent,
-) -> Result<Vec<FutureFlowPoint>, EngineError> {
+) -> Result<FlowSeries, EngineError> {
     let future = build_future_flow_points(bond, resolved, market)?;
     let mut out = Vec::new();
 
-    for fp in future {
+    for fp in future.points {
         if fp.flow.payment_date <= ev.exercise_date {
             if fp.flow.payment_date == ev.exercise_date {
                 let mut f_mod = fp.clone();
@@ -734,7 +773,7 @@ fn truncate_flows_for_option(
                 f_mod.flow.total_pct = new_total;
                 f_mod.total_f64 = new_total.to_f64().unwrap_or(0.0);
                 out.push(f_mod);
-                return Ok(out);
+                return Ok(out.into());
             }
             out.push(fp);
         } else {
@@ -792,10 +831,10 @@ fn truncate_flows_for_option(
                 period_exponent: frac_exp,
                 curve_time_years: time_yrs,
             });
-            return Ok(out);
+            return Ok(out.into());
         }
     }
-    Ok(out)
+    Ok(out.into())
 }
 
 struct YieldEval {
@@ -807,7 +846,7 @@ struct YieldEval {
 
 /// Evaluates `P(y)`, `dP/dy`, `d2P/dy2`, and `(df, pv)` pairs via ordered Kahan summation.
 fn yield_price_and_derivatives(
-    flows: &[FutureFlowPoint],
+    flows: &FlowSeries,
     freq: f64,
     yield_val: f64,
 ) -> Result<YieldEval, EngineError> {
@@ -830,10 +869,10 @@ fn yield_price_and_derivatives(
     let inv_base = 1.0 / base;
     let inv_base2 = inv_base * inv_base;
 
-    for fp in flows {
-        let p_exp = fp.period_exponent;
+    for idx in 0..flows.len() {
+        let p_exp = flows.exponents[idx];
         let df = libm::pow(base, -p_exp);
-        let pv = fp.total_f64 * df;
+        let pv = flows.amounts[idx] * df;
 
         kahan_add(&mut p_sum, &mut p_c, pv);
 
@@ -855,7 +894,7 @@ fn yield_price_and_derivatives(
 }
 
 fn compute_macaulay_duration(
-    flows: &[FutureFlowPoint],
+    flows: &FlowSeries,
     freq: f64,
     yield_val: f64,
     dirty_price: f64,
@@ -866,33 +905,34 @@ fn compute_macaulay_duration(
     let base = 1.0 + yield_val / freq;
     let mut num = 0.0_f64;
     let mut c = 0.0_f64;
-    for fp in flows {
-        let df = libm::pow(base, -fp.period_exponent);
-        let pv = fp.total_f64 * df;
-        let t_years = fp.period_exponent / freq;
+    for idx in 0..flows.len() {
+        let exponent = flows.exponents[idx];
+        let df = libm::pow(base, -exponent);
+        let pv = flows.amounts[idx] * df;
+        let t_years = exponent / freq;
         kahan_add(&mut num, &mut c, t_years * pv);
     }
     Ok(num / dirty_price)
 }
 
 fn price_from_curve_with_z(
-    flows: &[FutureFlowPoint],
+    flows: &FlowSeries,
     curve: &YieldCurve,
     z_spread_bps: f64,
 ) -> Result<f64, EngineError> {
     let z = z_spread_bps * 1e-4;
     let mut sum = 0.0_f64;
     let mut c = 0.0_f64;
-    for fp in flows {
-        let t = fp.curve_time_years;
+    for idx in 0..flows.len() {
+        let t = flows.curve_times[idx];
         let df = curve.discount_factor(t)? * libm::exp(-z * t);
-        kahan_add(&mut sum, &mut c, fp.total_f64 * df);
+        kahan_add(&mut sum, &mut c, flows.amounts[idx] * df);
     }
     Ok(sum)
 }
 
 fn price_and_dz_from_curve(
-    flows: &[FutureFlowPoint],
+    flows: &FlowSeries,
     curve: &YieldCurve,
     z_spread_bps: f64,
 ) -> Result<(f64, f64), EngineError> {
@@ -901,10 +941,10 @@ fn price_and_dz_from_curve(
     let mut p_c = 0.0_f64;
     let mut dp_sum = 0.0_f64;
     let mut dp_c = 0.0_f64;
-    for fp in flows {
-        let t = fp.curve_time_years;
+    for idx in 0..flows.len() {
+        let t = flows.curve_times[idx];
         let df = curve.discount_factor(t)? * libm::exp(-z * t);
-        let pv = fp.total_f64 * df;
+        let pv = flows.amounts[idx] * df;
         kahan_add(&mut p_sum, &mut p_c, pv);
         kahan_add(&mut dp_sum, &mut dp_c, -t * 1e-4 * pv);
     }
